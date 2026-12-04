@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import {
     Search,
@@ -16,6 +17,7 @@ import {
 
 import { playerApi } from '../../api/playerApi';
 import type { PlayerProfile } from '../../api/playerApi';
+import { useAuthStore } from '../../store/authStore';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -26,6 +28,9 @@ export default function PlayerManagementPage() {
     const [selectedPlayer, setSelectedPlayer] =
         useState<PlayerProfile | null>(null);
     const [savingId, setSavingId] = useState<number | null>(null);
+
+    const hasPermission = useAuthStore((state) => state.hasPermission);
+    const canUpdateStatus = hasPermission('PLAYER', 'UPDATE');
 
     useEffect(() => {
         loadPlayers();
@@ -50,6 +55,11 @@ export default function PlayerManagementPage() {
 
     // Khóa hoặc mở khóa tài khoản
     const handleToggleStatus = async (player: PlayerProfile) => {
+        if (!canUpdateStatus) {
+            toast.error('Bạn không có quyền cập nhật trạng thái người chơi.');
+            return;
+        }
+
         const nextStatus = !player.isActive;
 
         const confirmed = window.confirm(
@@ -297,9 +307,12 @@ className = "rounded-lg border border-gray-200 p-2 text-blue-600 hover:bg-blue-5
     <Eye size={ 17 } />
         </button>
 
-        < button
-onClick = {() => handleToggleStatus(player)}
-disabled = { savingId === player.userId}
+{
+    canUpdateStatus && (
+        <button
+                                                        onClick={ () => handleToggleStatus(player) }
+    disabled = { savingId === player.userId
+}
 title = {
     player.isActive
         ? 'Vô hiệu hóa'
@@ -309,15 +322,16 @@ className = {`rounded-lg border p-2 disabled:opacity-50 ${player.isActive
         ? 'border-gray-200 text-red-600 hover:bg-red-50'
         : 'border-gray-200 text-green-600 hover:bg-green-50'
     }`}
-                                                >
+                                                    >
     {
         player.isActive ? (
             <UserX size= { 17} />
-                                                    ) : (
+                                                        ) : (
                 <UserCheck size={ 17} />
-                                                    )}
+                                                        )}
 </button>
-    </div>
+                                                )}
+</div>
     </td>
     </tr>
                                 ))}
@@ -376,20 +390,22 @@ className = "rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
     { selectedPlayer.phoneNumber }
         </p>
 
-        < span className = {`mt-3 rounded-full px-3 py-1 text-xs font-medium ${selectedPlayer.isActive
-                ? 'bg-green-50 text-green-700'
-                : 'bg-gray-100 text-gray-600'
-            }`}>
-            {
-                selectedPlayer.isActive
-                    ? 'Đang hoạt động'
-                    : 'Đã vô hiệu hóa'
-            }
-                </span>
-                </div>
+        < span
+className = {`mt-3 rounded-full px-3 py-1 text-xs font-medium ${selectedPlayer.isActive
+        ? 'bg-green-50 text-green-700'
+        : 'bg-gray-100 text-gray-600'
+    }`}
+                            >
+{
+    selectedPlayer.isActive
+        ? 'Đang hoạt động'
+        : 'Đã vô hiệu hóa'
+}
+    </span>
+    </div>
 
-                < div className = "mt-5 grid grid-cols-2 gap-3" >
-                    <DetailCard
+    < div className = "mt-5 grid grid-cols-2 gap-3" >
+        <DetailCard
                                 icon={ <Star size={ 18 } /> }
 label = "Điểm uy tín"
 value = { selectedPlayer.reputationScore }
@@ -440,21 +456,25 @@ className = "rounded-xl border border-gray-200 px-5 py-3 font-medium text-gray-6
     Đóng
     </button>
 
-    < button
-onClick = {() => handleToggleStatus(selectedPlayer)}
-disabled = { savingId === selectedPlayer.userId}
+{
+    canUpdateStatus && (
+        <button
+                                    onClick={ () => handleToggleStatus(selectedPlayer) }
+    disabled = { savingId === selectedPlayer.userId
+}
 className = {`rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-50 ${selectedPlayer.isActive
         ? 'bg-red-600 hover:bg-red-700'
         : 'bg-green-600 hover:bg-green-700'
     }`}
-                            >
+                                >
 {
     selectedPlayer.isActive
         ? 'Vô hiệu hóa'
         : 'Kích hoạt'
 }
     </button>
-    </div>
+                            )}
+</div>
     </div>
     </div>
             )}
@@ -469,7 +489,7 @@ function StatCard({
 }: {
     title: string;
     value: number;
-    icon: React.ReactNode;
+    icon: ReactNode;
 }) {
     return (
         <div className= "flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" >
@@ -492,7 +512,7 @@ function DetailCard({
     label,
     value,
 }: {
-    icon: React.ReactNode;
+    icon: ReactNode;
     label: string;
     value: string | number;
 }) {

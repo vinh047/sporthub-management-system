@@ -20,6 +20,9 @@ public interface IUnitOfWork : IDisposable
     INotificationTemplateRepository NotificationTemplates { get; }
     IUserNotificationRepository UserNotifications { get; }
     IReportRepository Reports { get; }
+    ILoyaltyHistoryRepository LoyaltyHistories { get; }
+    IPermissionRepository Permissions { get; }
+    IStaffPermissionOverrideRepository StaffPermissionOverrides { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
     Task CommitTransactionAsync();

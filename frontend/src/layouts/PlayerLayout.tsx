@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { CalendarDays, House, ReceiptText, TicketPercent, Trophy, UserRound, Users, ChartNoAxesColumnIncreasing } from 'lucide-react';
+import { CalendarDays, House, ReceiptText, TicketPercent, Trophy, Users, ChartNoAxesColumnIncreasing } from 'lucide-react';
 import Brand from '../components/Brand';
 import UserMenu from '../components/UserMenu';
 import { notifyComingSoon } from '../utils/comingSoon';

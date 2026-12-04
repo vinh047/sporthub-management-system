@@ -30,4 +30,9 @@ public class PromotionRepository(SportHubDbContext context)
 
     public Task AddVoucherAsync(UserVoucher voucher)
         => _context.UserVouchers.AddAsync(voucher).AsTask();
+
+    public Task<bool> HasVoucherAsync(int promotionId, int userId)
+    => _context.UserVouchers.AnyAsync(v =>
+        v.PromotionId == promotionId &&
+        v.UserId == userId);
 }

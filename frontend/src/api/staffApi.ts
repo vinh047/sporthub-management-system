@@ -28,6 +28,22 @@ export interface UpdateStaffProfileRequest {
     isActive: boolean;
 }
 
+export interface StaffPermission {
+    permissionId: number;
+    resource: string;
+    action: string;
+    description: string;
+    isDefaultGranted: boolean;
+    overrideIsGranted: boolean | null;
+    effectiveIsGranted: boolean;
+}
+
+export interface UpdateStaffPermissionRequest {
+    permissionId: number;
+    isGranted: boolean;
+}
+
+
 export const staffApi = {
     // Lấy danh sách nhân viên
     getAll: () =>
@@ -57,5 +73,34 @@ export const staffApi = {
     delete: (userId: number) =>
         requestAction(
             axiosInstance.delete(`/StaffProfiles/${userId}`)
+        ),
+
+    // STAFF lấy danh sách quyền của chính mình
+    getMyPermissions: () =>
+        requestData<StaffPermission[]>(
+            axiosInstance.get('/staff/me/permissions')
+        ),
+
+    // ADMIN lấy danh sách quyền của nhân viên
+    getPermissions: (staffUserId: number) =>
+        requestData<StaffPermission[]>(
+            axiosInstance.get(`/staff/${staffUserId}/permissions`)
+        ),
+
+    // Cấp hoặc từ chối quyền riêng
+    updatePermission: (
+        staffUserId: number,
+        data: UpdateStaffPermissionRequest
+    ) =>
+        requestData<StaffPermission>(
+            axiosInstance.put(`/staff/${staffUserId}/permissions`, data)
+        ),
+
+    // Xóa quyền tùy chỉnh, trở về quyền mặc định
+    removePermission: (staffUserId: number, permissionId: number) =>
+        requestAction(
+            axiosInstance.delete(
+                `/staff/${staffUserId}/permissions/${permissionId}`
+            )
         ),
 };

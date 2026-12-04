@@ -71,75 +71,148 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     // ROLES & PERMISSIONS
     // ─────────────────────────────────────────────────────────────────────────
-    private static async Task SeedRolesAndPermissionsAsync(SportHubDbContext db, ILogger logger)
+
+    private static async Task SeedRolesAndPermissionsAsync(
+    SportHubDbContext db,
+    ILogger logger)
     {
-        if (await db.Roles.AnyAsync()) return;
+        logger.LogInformation("Ensuring roles and module access permissions...");
 
-        logger.LogInformation("Seeding roles and permissions...");
-
+        // 1. Ensure roles
         var roles = new List<Role>
+    {
+        new()
         {
-            new() { Id = 1, RoleCode = "ADMIN",  RoleName = "Quan tri vien",  Description = "Toan quyen quan ly he thong" },
-            new() { Id = 2, RoleCode = "STAFF",  RoleName = "Nhan vien",      Description = "Quan ly dat san va check-in tai co so" },
-            new() { Id = 3, RoleCode = "PLAYER", RoleName = "Nguoi choi",     Description = "Tai khoan khach hang dat san online" },
-        };
-
-        var resources = new[] { "FACILITY", "COURT", "BOOKING", "PRICING", "PROMOTION", "USER", "REPORT", "SYSTEM" };
-        var actions   = new[] { "CREATE", "READ", "UPDATE", "DELETE" };
-
-        var permissions = new List<Permission>();
-        int permId = 1;
-        foreach (var resource in resources)
-            foreach (var action in actions)
-                permissions.Add(new Permission
-                {
-                    Id          = permId++,
-                    Resource    = resource,
-                    Action      = action,
-                    Description = $"{action} {resource}"
-                });
-
-        // Admin gets all permissions
-        var adminRolePerms = permissions.Select(p => new RolePermission
+            Id = 1,
+            RoleCode = "ADMIN",
+            RoleName = "Quan tri vien",
+            Description = "Toan quyen quan ly he thong"
+        },
+        new()
         {
-            RoleId       = 1,
-            PermissionId = p.Id,
-            IsGranted    = true
-        }).ToList();
+            Id = 2,
+            RoleCode = "STAFF",
+            RoleName = "Nhan vien",
+            Description = "Nhan vien quan ly cac chuc nang duoc phan quyen"
+        },
+        new()
+        {
+            Id = 3,
+            RoleCode = "PLAYER",
+            RoleName = "Nguoi choi",
+            Description = "Tai khoan khach hang dat san online"
+        }
+    };
 
-        // Staff gets READ on everything + CREATE/UPDATE on BOOKING & COURT
-        var staffAllowed = new[] { "BOOKING", "COURT", "FACILITY" };
-        var staffRolePerms = permissions
-            .Where(p => p.Action == "READ" || (staffAllowed.Contains(p.Resource) && p.Action != "DELETE"))
-            .Select(p => new RolePermission
-            {
-                RoleId       = 2,
-                PermissionId = p.Id,
-                IsGranted    = true
-            }).ToList();
+        foreach (var role in roles)
+        {
+            if (!await db.Roles.AnyAsync(x => x.Id == role.Id))
+                db.Roles.Add(role);
+        }
 
-        // Player gets READ only on facility/court/pricing/booking
-        var playerAllowed = new[] { "FACILITY", "COURT", "PRICING", "BOOKING" };
-        var playerRolePerms = permissions
-            .Where(p => playerAllowed.Contains(p.Resource) && p.Action == "READ")
-            .Select(p => new RolePermission
-            {
-                RoleId       = 3,
-                PermissionId = p.Id,
-                IsGranted    = true
-            }).ToList();
-
-        await db.Roles.AddRangeAsync(roles);
-        await SaveChangesWithIdentityInsertAsync(db, "Roles");
-
-        await db.Permissions.AddRangeAsync(permissions);
-        await SaveChangesWithIdentityInsertAsync(db, "Permissions");
-
-        await db.RolePermissions.AddRangeAsync(adminRolePerms);
-        await db.RolePermissions.AddRangeAsync(staffRolePerms);
-        await db.RolePermissions.AddRangeAsync(playerRolePerms);
         await db.SaveChangesAsync();
+
+        // 2. Mỗi module chỉ có một quyền ACCESS
+        var resources = new[]
+        {
+        "BOOKING",
+        "CHECKIN",
+        "COURT",
+        "FACILITY",
+        "PLAYER",
+        "POS",
+        "REPORT",
+        "SOCIAL",
+        "TOURNAMENT"
+    };
+
+        foreach (var resource in resources)
+        {
+            var exists = await db.Permissions.AnyAsync(p =>
+                p.Resource == resource &&
+                p.Action == "ACCESS");
+
+            if (!exists)
+            {
+                db.Permissions.Add(new Permission
+                {
+                    Resource = resource,
+                    Action = "ACCESS",
+                    Description = $"Truy cap module {resource}"
+                });
+            }
+        }
+
+        await db.SaveChangesAsync();
+
+        // 3. Lấy các quyền ACCESS
+        var accessPermissions = await db.Permissions
+            .Where(p => p.Action == "ACCESS")
+            .ToListAsync();
+
+        var rolePermissions = new List<RolePermission>();
+
+        // STAFF được truy cập các module vận hành mặc định.
+        // PLAYER không nằm trong danh sách này để Admin tự cấp.
+        var staffDefaultAccess = new HashSet<string>
+    {
+        "BOOKING",
+        "CHECKIN",
+        "COURT",
+        "FACILITY",
+        "POS",
+        "REPORT",
+        "SOCIAL",
+        "TOURNAMENT"
+    };
+
+        foreach (var permission in accessPermissions)
+        {
+            // ADMIN: toàn quyền truy cập tất cả module
+            rolePermissions.Add(new RolePermission
+            {
+                RoleId = 1,
+                PermissionId = permission.Id,
+                IsGranted = true
+            });
+
+            // STAFF: chỉ cấp mặc định các module vận hành
+            if (staffDefaultAccess.Contains(permission.Resource))
+            {
+                rolePermissions.Add(new RolePermission
+                {
+                    RoleId = 2,
+                    PermissionId = permission.Id,
+                    IsGranted = true
+                });
+            }
+        }
+
+        // 4. Chỉ thêm các RolePermission chưa tồn tại
+        var existingRolePermissions = await db.RolePermissions
+            .Select(x => new
+            {
+                x.RoleId,
+                x.PermissionId
+            })
+            .ToListAsync();
+
+        foreach (var item in rolePermissions)
+        {
+            var exists = existingRolePermissions.Any(x =>
+                x.RoleId == item.RoleId &&
+                x.PermissionId == item.PermissionId);
+
+            if (!exists)
+                db.RolePermissions.Add(item);
+        }
+
+        await db.SaveChangesAsync();
+
+        logger.LogInformation(
+            "Module access permissions ensured successfully.");
     }
+
 
     // ─────────────────────────────────────────────────────────────────────────
     // USERS  (password "Test@1234" – BCrypt hash pre-computed)

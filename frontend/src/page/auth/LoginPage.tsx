@@ -22,14 +22,14 @@ const DEMO_ACCOUNTS = [
   },
   {
     role: 'Nhân viên (Staff)',
-    phone: '0900000002',
+    phone: '0900000001',
     password: 'Staff@123',
     altPhone: '0911111111',
     altPassword: 'Test@1234',
   },
   {
     role: 'Người chơi (Player)',
-    phone: '0922222201',
+    phone: '0900000002',
     password: 'Test@1234',
     altPhone: '0922222202',
     altPassword: 'Test@1234',

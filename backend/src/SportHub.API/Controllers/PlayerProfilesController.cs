@@ -1,11 +1,13 @@
-﻿using System.Security.Claims;
+﻿
+using System.Security.Claims;
+using System.IO;
+using System.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SportHub.API.Filters;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Player;
 using SportHub.Application.Interfaces.Services;
-using System.IO;
-using System.Linq;
 
 namespace SportHub.API.Controllers;
 
@@ -40,9 +42,10 @@ public class PlayerProfilesController(
         ));
     }
 
-    // Admin xem hồ sơ của một người chơi bất kỳ
+    // ADMIN hoặc STAFF có PLAYER.ACCESS xem hồ sơ người chơi
     [HttpGet("{userId:int}")]
-    [Authorize(Roles = "ADMIN")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("PLAYER")]
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>> GetByUserId(
         int userId)
     {
@@ -69,8 +72,7 @@ public class PlayerProfilesController(
     // Upload ảnh đại diện
     [HttpPost("me/avatar")]
     [Consumes("multipart/form-data")]
-    public async Task<IActionResult> UploadAvatar(
-    IFormFile file)
+    public async Task<IActionResult> UploadAvatar(IFormFile file)
     {
         var userId = GetCurrentUserId();
 
@@ -81,7 +83,6 @@ public class PlayerProfilesController(
             );
         }
 
-        // Giới hạn 2 MB
         const long maxFileSize = 2 * 1024 * 1024;
 
         if (file.Length > maxFileSize)
@@ -106,10 +107,10 @@ public class PlayerProfilesController(
 
         var allowedContentTypes = new[]
         {
-        "image/jpeg",
-        "image/png",
-        "image/webp"
-    };
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+        };
 
         if (!allowedContentTypes.Contains(file.ContentType.ToLowerInvariant()))
         {
@@ -150,9 +151,10 @@ public class PlayerProfilesController(
         );
     }
 
-    // Admin lấy danh sách tất cả người chơi
+    // ADMIN hoặc STAFF có PLAYER.ACCESS lấy danh sách người chơi
     [HttpGet]
-    [Authorize(Roles = "ADMIN")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("PLAYER")]
     public async Task<ActionResult<BaseResponse<IEnumerable<PlayerProfileResponse>>>>
         GetAll()
     {
@@ -161,9 +163,10 @@ public class PlayerProfilesController(
         return Ok(BaseResponse<IEnumerable<PlayerProfileResponse>>.Ok(result));
     }
 
-    // Admin khóa hoặc mở khóa tài khoản người chơi
+    // ADMIN hoặc STAFF có PLAYER.ACCESS khóa/mở khóa tài khoản
     [HttpPut("{userId:int}/status")]
-    [Authorize(Roles = "ADMIN")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("PLAYER")]
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>>
         UpdateStatus(
             int userId,

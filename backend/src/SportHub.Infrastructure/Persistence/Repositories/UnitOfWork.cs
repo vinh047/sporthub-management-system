@@ -14,6 +14,9 @@ public class UnitOfWork(SportHubDbContext context) : IUnitOfWork
     public IUserRepository Users { get; } = new UserRepository(context);
     public IStaffProfileRepository StaffProfiles { get; } = new StaffProfileRepository(context);
     public IPlayerProfileRepository PlayerProfiles { get; } = new PlayerProfileRepository(context);
+    public ILoyaltyHistoryRepository LoyaltyHistories { get; } = new LoyaltyHistoryRepository(context);
+    public IPermissionRepository Permissions { get; } = new PermissionRepository(context);
+    public IStaffPermissionOverrideRepository StaffPermissionOverrides { get; } = new StaffPermissionOverrideRepository(context);
 
     // Facility, Court và Pricing
     public IFacilityRepository Facilities { get; } = new FacilityRepository(context);
@@ -80,4 +83,5 @@ public class UnitOfWork(SportHubDbContext context) : IUnitOfWork
         _transaction?.Dispose();
         context.Dispose();
     }
+
 }

@@ -1,4 +1,3 @@
-
 using Serilog;
 using SportHub.API.Extensions;
 using SportHub.API.Hubs;
@@ -10,6 +9,8 @@ using SportHub.Infrastructure;
 using SportHub.Infrastructure.Data;
 using SportHub.Infrastructure.Persistence.Seed;
 using SportHub.API.Services;
+using SportHub.Infrastructure.BackgroundJobs;
+using Microsoft.Extensions.Hosting;
 
 var seedRequested = args.Any(argument =>
     string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase));
@@ -31,6 +32,9 @@ builder.Host.UseSerilog();
 builder.Services.AddControllers();
 builder.Services.ConfigureApiBehavior();
 builder.Services.AddSwaggerDocumentation();
+    Console.WriteLine($"JWT Issuer: {builder.Configuration["Jwt:Issuer"]}");
+Console.WriteLine($"JWT Audience: {builder.Configuration["Jwt:Audience"]}");
+Console.WriteLine($"JWT Secret Length: {builder.Configuration["Jwt:Secret"]?.Length}");
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddFrontendCors(builder.Configuration);
 builder.Services.AddSignalR();

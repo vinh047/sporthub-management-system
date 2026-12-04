@@ -84,7 +84,14 @@ export default function VouchersPage() {
     }
   };
 
-  const availableVouchers = wallet.filter((voucher) => !voucher.isUsed && new Date(voucher.expiresAt) >= new Date());
+    const availableVouchers = wallet.filter(
+        (voucher) =>
+            !voucher.isUsed &&
+            new Date(voucher.expiresAt) >= new Date()
+    );
+
+    const hasClaimedPromotion = (promotionId: number) =>
+        wallet.some((voucher) => voucher.promotionId === promotionId);
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-background text-text">
@@ -117,11 +124,39 @@ export default function VouchersPage() {
                     {promo.discountType === 'Percentage' ? `${promo.discountValue}%` : `${promo.discountValue.toLocaleString('vi-VN')} đ`}
                   </strong>
                 </div>
-                {isPlayer
-                  ? <button type="button" onClick={() => void claim(promo.id)} disabled={claimingId !== null} className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">
-                    {claimingId === promo.id && <LoaderCircle size={16} className="animate-spin" />}Nhận voucher
-                  </button>
-                  : <Link to="/login" state={{ from: location }} className="mt-4 flex items-center justify-center rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50">Đăng nhập để nhận ưu đãi</Link>}
+                {
+                      isPlayer?(
+                          hasClaimedPromotion(promo.id) ? (
+                              <button
+            type= "button"
+            disabled
+            className = "mt-4 w-full rounded-xl border border-gray-200 bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-500 cursor-not-allowed"
+                  >
+            ✓ Đã nhận voucher
+              </button>
+              ) : (
+                  <button
+            type="button"
+            onClick = {() => void claim(promo.id)}
+    disabled = { claimingId !== null
+}
+className = "mt-4 flex items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+    >
+{ claimingId === promo.id && (
+        <LoaderCircle size={ 16 } className = "animate-spin" />
+            )}
+            Nhận voucher
+    </button>
+    )
+) : (
+    <Link
+        to= "/login"
+state = {{ from: location }}
+className = "mt-4 flex items-center justify-center rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+    >
+    Đăng nhập để nhận ưu đãi
+        </Link>
+)}
               </article>)}
             </div>}
       </section>

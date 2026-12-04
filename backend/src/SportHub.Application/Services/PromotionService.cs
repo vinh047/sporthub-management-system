@@ -55,12 +55,26 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
     public async Task<UserVoucherResponse> ClaimAsync(int promotionId, int userId)
     {
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+
         try
         {
             var now = DateTime.UtcNow;
+
             var promotion = await uow.Promotions.GetByIdAsync(promotionId)
                 ?? throw new NotFoundException("Mã khuyến mãi", promotionId);
+
             EnsurePromotionIsActive(promotion, now);
+
+            // Không cho nhận lại chương trình đã có voucher.
+            var hasVoucher = await uow.Promotions.HasVoucherAsync(
+                promotion.Id,
+                userId
+            );
+
+            if (hasVoucher)
+                throw new ConflictException(
+                    "Bạn đã nhận voucher của chương trình này rồi."
+                );
 
             await EnsureUsageAvailableAsync(promotion, userId);
 
@@ -70,9 +84,12 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
                 PromotionId = promotion.Id,
                 AssignedReason = "SelfClaim"
             };
+
             await uow.Promotions.AddVoucherAsync(voucher);
             await uow.SaveChangesAsync();
+
             await uow.CommitTransactionAsync();
+
             return ToVoucherResponse(voucher, promotion);
         }
         catch

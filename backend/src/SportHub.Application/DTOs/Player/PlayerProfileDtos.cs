@@ -2,7 +2,8 @@
 
 // Dữ liệu người chơi được phép cập nhật
 public record UpdatePlayerProfileRequest(
-    string? SkillLevel
+    string? SkillLevel,
+    DateOnly? DateOfBirth
 );
 
 // Admin cập nhật trạng thái tài khoản
@@ -23,5 +24,6 @@ public record PlayerProfileResponse(
     int LoyaltyPoints,
     string CurrentTier,
     string? AvatarUrl,
-    bool IsActive
+    bool IsActive,
+    DateOnly? DateOfBirth
 );

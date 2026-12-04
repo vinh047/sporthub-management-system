@@ -22,9 +22,10 @@ public static class DependencyInjection
         services.AddScoped<ITournamentBracketService, TournamentBracketService>();
         services.AddScoped<IMatchRoomService, MatchRoomService>();
         services.AddScoped<IReputationService, ReputationService>();
+        services.AddScoped<ILoyaltyService, LoyaltyService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IReportService, ReportService>();
-
+        services.AddScoped<IStaffPermissionService, StaffPermissionService>();
         services.AddScoped<ISocialSessionService, SocialSessionService>();
         services.AddScoped<ISocialTicketService, SocialTicketService>();
 

@@ -40,3 +40,4 @@ export const playerApi = {
             axiosInstance.put(`/PlayerProfiles/${userId}/status`, data)
         ),
 };
+

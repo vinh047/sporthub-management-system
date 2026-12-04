@@ -35,8 +35,8 @@ public class PlayerProfileService(
 
     // Cập nhật hồ sơ người chơi
     public async Task<PlayerProfileResponse> UpdateAsync(
-        int userId,
-        UpdatePlayerProfileRequest request)
+    int userId,
+    UpdatePlayerProfileRequest request)
     {
         var profile = await uow.PlayerProfiles.GetByUserIdAsync(userId);
 
@@ -58,7 +58,15 @@ public class PlayerProfileService(
                 "Trình độ phải là Beginner, Intermediate, Advanced hoặc Pro.");
         }
 
+        // Kiểm tra ngày sinh không được nằm trong tương lai
+        if (request.DateOfBirth.HasValue &&
+            request.DateOfBirth.Value > DateOnly.FromDateTime(DateTime.UtcNow))
+        {
+            throw new ArgumentException("Ngày sinh không được lớn hơn ngày hiện tại.");
+        }
+
         profile.SkillLevel = skillLevel;
+        profile.DateOfBirth = request.DateOfBirth;
 
         await uow.SaveChangesAsync();
 
@@ -82,8 +90,8 @@ public class PlayerProfileService(
             profile.LoyaltyPoints,
             profile.CurrentTier,
             profile.User.AvatarUrl,
-            profile.User.IsActive
-
+            profile.User.IsActive,
+            profile.DateOfBirth
         );
     }
 

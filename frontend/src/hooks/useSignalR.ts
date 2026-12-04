@@ -43,9 +43,9 @@ export function useSignalR() {
             (data: { title: string; content: string }) => {
                 console.log('🔔 Đã nhận thông báo từ Backend:', data);
 
-                toast(data.content, {
+                toast(`${data.title || 'Thông báo mới'}: ${data.content}`, {
                     icon: '🔔',
-                    duration: 4000,
+                    duration: 5000,
                 });
 
                 // Tải lại danh sách thông báo từ Database.
