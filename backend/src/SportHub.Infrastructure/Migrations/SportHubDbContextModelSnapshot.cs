@@ -139,9 +139,12 @@ namespace SportHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedByAdminId");
+
                     b.HasIndex("PermissionId");
 
-                    b.HasIndex("StaffProfileId");
+                    b.HasIndex("StaffProfileId", "PermissionId")
+                        .IsUnique();
 
                     b.ToTable("StaffPermissionOverrides");
                 });
@@ -181,6 +184,10 @@ namespace SportHub.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AvatarUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -1064,6 +1071,9 @@ namespace SportHub.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
                     b.Property<int>("LoyaltyPoints")
                         .HasColumnType("int");
 
@@ -1603,10 +1613,16 @@ namespace SportHub.Infrastructure.Migrations
 
             modelBuilder.Entity("SportHub.Domain.Entities.Auth.StaffPermissionOverride", b =>
                 {
+                    b.HasOne("SportHub.Domain.Entities.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("SportHub.Domain.Entities.Auth.Permission", "Permission")
                         .WithMany()
                         .HasForeignKey("PermissionId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("SportHub.Domain.Entities.Auth.StaffProfile", "StaffProfile")

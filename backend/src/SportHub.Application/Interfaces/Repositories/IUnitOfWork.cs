@@ -6,6 +6,8 @@ namespace SportHub.Application.Interfaces.Repositories;
 public interface IUnitOfWork : IDisposable
 {
     IUserRepository Users { get; }
+    IStaffProfileRepository StaffProfiles { get; }
+    IPlayerProfileRepository PlayerProfiles { get; }
     IFacilityRepository Facilities { get; }
     IPromotionRepository Promotions { get; }
     IBookingRepository Bookings { get; }
@@ -15,7 +17,12 @@ public interface IUnitOfWork : IDisposable
     ISocialSessionRepository SocialSessions { get; }
     ITournamentRepository Tournaments { get; }
     ICheckInRepository CheckIns { get; }
+    INotificationTemplateRepository NotificationTemplates { get; }
+    IUserNotificationRepository UserNotifications { get; }
     IReportRepository Reports { get; }
+    ILoyaltyHistoryRepository LoyaltyHistories { get; }
+    IPermissionRepository Permissions { get; }
+    IStaffPermissionOverrideRepository StaffPermissionOverrides { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
     Task CommitTransactionAsync();

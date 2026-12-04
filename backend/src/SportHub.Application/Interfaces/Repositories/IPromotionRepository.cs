@@ -9,5 +9,6 @@ public interface IPromotionRepository : IRepository<Promotion>
     Task<UserVoucher?> GetUserVoucherAsync(int voucherId, int userId);
     Task<int> CountUsedAsync(int promotionId);
     Task<int> CountUsedByUserAsync(int promotionId, int userId);
+    Task<bool> HasVoucherAsync(int promotionId, int userId);
     Task AddVoucherAsync(UserVoucher voucher);
 }

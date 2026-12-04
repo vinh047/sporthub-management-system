@@ -1,5 +1,7 @@
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SportHub.API.Filters;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Report;
 using SportHub.Application.Interfaces.Services;
@@ -11,9 +13,11 @@ namespace SportHub.API.Controllers;
 public class ReportController(IReportService reportService) : ApiControllerBase
 {
     /// <summary>
-    /// Thống kê Doanh thu theo Cơ sở, Môn thể thao, Khung giờ vàng & Ngày [UC26]
+    /// Thống kê doanh thu theo cơ sở, môn thể thao,
+    /// khung giờ vàng và ngày [UC26].
     /// </summary>
     [HttpGet("revenue")]
+    [RequirePermission("REPORT")]
     public async Task<ActionResult<BaseResponse<RevenueReportResponse>>> Revenue(
         [FromQuery] int? facilityId = null,
         [FromQuery] int? sportId = null,
@@ -36,9 +40,11 @@ public class ReportController(IReportService reportService) : ApiControllerBase
     }
 
     /// <summary>
-    /// Thống kê Tỷ lệ lấp đầy sân theo Cơ sở, Môn thể thao, Giờ vàng & Từng sân [UC26]
+    /// Thống kê tỷ lệ lấp đầy sân theo cơ sở,
+    /// môn thể thao, giờ vàng và từng sân [UC26].
     /// </summary>
     [HttpGet("occupancy")]
+    [RequirePermission("REPORT")]
     public async Task<ActionResult<BaseResponse<OccupancyReportResponse>>> Occupancy(
         [FromQuery] int? facilityId = null,
         [FromQuery] int? sportId = null,
@@ -61,9 +67,10 @@ public class ReportController(IReportService reportService) : ApiControllerBase
     }
 
     /// <summary>
-    /// Truy vấn tổng hợp Dashboard Analytics: Doanh thu & Tỷ lệ lấp đầy sân (theo cơ sở, môn, giờ vàng) [UC26]
+    /// Dashboard Analytics: doanh thu và tỷ lệ lấp đầy sân [UC26].
     /// </summary>
     [HttpGet("analytics")]
+    [RequirePermission("REPORT")]
     public async Task<ActionResult<BaseResponse<DashboardAnalyticsResponse>>> Analytics(
         [FromQuery] int? facilityId = null,
         [FromQuery] int? sportId = null,

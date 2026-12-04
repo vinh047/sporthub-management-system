@@ -59,6 +59,8 @@ public static class DependencyInjection
         // Background Jobs
         services.AddHostedService<HoldSlotExpiryJob>();
         services.AddHostedService<NoShowScannerJob>();
+        services.AddHostedService<BirthdayVoucherJob>();
+        services.AddHostedService<WinBackVoucherJob>();
 
         return services;
     }

@@ -23,10 +23,13 @@ public sealed class PaymentServiceTests
         using var context = new SportHubDbContext(options);
         using var unitOfWork = new UnitOfWork(context);
         var notifier = new RecordingNotifier();
+        var loyalty = new RecordingLoyaltyService();
+
         var service = new PaymentService(
             unitOfWork,
             new AcceptingVnPayGateway(),
             notifier,
+            loyalty,
             NullLogger<PaymentService>.Instance);
         var parameters = CreateSuccessIpnParameters();
 
@@ -40,6 +43,10 @@ public sealed class PaymentServiceTests
         Assert.Equal(BookingStatus.Confirmed, booking.BookingStatus);
         Assert.Equal(PaymentStatus.Confirmed, payment.Status);
         Assert.Single(notifier.Events);
+        Assert.Single(loyalty.Awards);
+        Assert.Equal(1, loyalty.Awards[0].UserId);
+        Assert.Equal(1, loyalty.Awards[0].BookingId);
+        Assert.Equal(100000m, loyalty.Awards[0].Amount);
     }
 
     [Fact]
@@ -48,10 +55,13 @@ public sealed class PaymentServiceTests
         var (options, bookingCode) = await CreatePaymentDatabaseAsync();
         using var context = new SportHubDbContext(options);
         using var unitOfWork = new UnitOfWork(context);
+        var loyalty = new RecordingLoyaltyService();
+
         var service = new PaymentService(
             unitOfWork,
             new AcceptingVnPayGateway(),
             new RecordingNotifier(),
+            loyalty,
             NullLogger<PaymentService>.Instance);
         var parameters = CreateSuccessIpnParameters();
         parameters["vnp_Amount"] = "1";
@@ -61,6 +71,7 @@ public sealed class PaymentServiceTests
         var booking = await context.Bookings.SingleAsync(item => item.BookingCode == bookingCode);
         Assert.Equal("04", response.RspCode);
         Assert.Equal(BookingStatus.Held, booking.BookingStatus);
+        Assert.Empty(loyalty.Awards);
     }
 
     [Fact]
@@ -72,10 +83,13 @@ public sealed class PaymentServiceTests
             .Options;
         using var context = new SportHubDbContext(options);
         using var unitOfWork = new UnitOfWork(context);
+        var loyalty = new RecordingLoyaltyService();
+
         var service = new PaymentService(
             unitOfWork,
             new RejectingVnPayGateway(),
             new RecordingNotifier(),
+            loyalty,
             NullLogger<PaymentService>.Instance);
 
         var response = await service.ProcessVnPayIpnAsync(
@@ -83,6 +97,7 @@ public sealed class PaymentServiceTests
             "127.0.0.1");
 
         Assert.Equal("97", response.RspCode);
+        Assert.Empty(loyalty.Awards);
     }
 
     [Fact]
@@ -113,10 +128,13 @@ public sealed class PaymentServiceTests
         using var context = new SportHubDbContext(options);
         using var unitOfWork = new UnitOfWork(context);
         var gateway = new AcceptingVnPayGateway();
+        var loyalty = new RecordingLoyaltyService();
+
         var service = new PaymentService(
             unitOfWork,
             gateway,
             new RecordingNotifier(),
+            loyalty,
             NullLogger<PaymentService>.Instance);
 
         var firstResult = await service.ProcessCancellationRefundAsync(1, 1, "127.0.0.1");
@@ -130,6 +148,7 @@ public sealed class PaymentServiceTests
         Assert.Equal(5000000, gateway.RefundRequests[0].Amount);
         Assert.Equal("03", gateway.RefundRequests[0].TransactionType);
         Assert.Equal(PaymentStatus.Confirmed, refund.Status);
+        Assert.Empty(loyalty.Awards);
     }
 
     private static async Task<(DbContextOptions<SportHubDbContext> Options, string BookingCode)> CreatePaymentDatabaseAsync()
@@ -261,6 +280,22 @@ public sealed class PaymentServiceTests
         {
             Events.Add(status);
             return Task.CompletedTask;
+        }
+    }
+    private sealed class RecordingLoyaltyService : ILoyaltyService
+    {
+        public List<(int UserId, int BookingId, decimal Amount)> Awards { get; } = [];
+
+        public Task<int> AwardPointsAsync(
+            int userId,
+            int bookingId,
+            decimal paidAmount,
+            CancellationToken cancellationToken = default)
+        {
+            Awards.Add((userId, bookingId, paidAmount));
+
+            var points = (int)Math.Floor(paidAmount / 10_000m);
+            return Task.FromResult(points);
         }
     }
 }

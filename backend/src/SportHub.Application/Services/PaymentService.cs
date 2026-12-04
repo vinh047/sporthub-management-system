@@ -17,6 +17,7 @@ public class PaymentService(
     IUnitOfWork uow,
     IVnPayGateway vnPayGateway,
     ICourtStatusNotifier courtStatusNotifier,
+    ILoyaltyService loyaltyService,
     ILogger<PaymentService> logger) : IPaymentService
 {
     private static TimeZoneInfo BookingTimeZone =>
@@ -165,6 +166,29 @@ public class PaymentService(
             {
                 booking.BookingStatus = BookingStatus.Confirmed;
                 notifyConfirmedSlots = true;
+
+                logger.LogInformation(
+                    "Loyalty debug: BookingId={BookingId}, UserId={UserId}, Amount={Amount}",
+                    booking.Id,
+                    booking.UserId,
+                    payment.Amount);
+                // Tích điểm Loyalty cho người chơi đã đăng nhập
+                if (booking.UserId.HasValue)
+                {
+                    logger.LogInformation("Loyalty debug: Calling AwardPointsAsync");
+
+                    var awardedPoints = await loyaltyService.AwardPointsAsync(
+                        booking.UserId.Value,
+                        booking.Id,
+                        payment.Amount,
+                        cancellationToken);
+
+                    logger.LogInformation(
+                        "Awarded {Points} loyalty points to user {UserId} for booking {BookingId}.",
+                        awardedPoints,
+                        booking.UserId.Value,
+                        booking.Id);
+                }
             }
             else if (booking.BookingStatus == BookingStatus.Held ||
                      booking.BookingStatus == BookingStatus.Cancelled)

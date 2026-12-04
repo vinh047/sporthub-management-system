@@ -15,6 +15,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.FullName).HasMaxLength(100).IsRequired();
         builder.Property(u => u.PhoneNumber).HasMaxLength(15).IsRequired();
         builder.Property(u => u.PasswordHash).HasMaxLength(255).IsRequired();
+        builder.Property(u => u.AvatarUrl).HasMaxLength(500).IsRequired(false);
     }
 }
 
@@ -186,3 +187,35 @@ public class TournamentMatchConfiguration : IEntityTypeConfiguration<SportHub.Do
         builder.HasOne(m => m.WinnerTeam).WithMany().HasForeignKey(m => m.WinnerTeamId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+
+public class StaffPermissionOverrideConfiguration
+    : IEntityTypeConfiguration<StaffPermissionOverride>
+{
+    public void Configure(EntityTypeBuilder<StaffPermissionOverride> builder)
+    {
+        builder.HasKey(x => x.Id);
+
+        // Không cho phép một nhân viên có nhiều override
+        // cho cùng một permission.
+        builder.HasIndex(x => new { x.StaffProfileId, x.PermissionId })
+            .IsUnique();
+
+        builder.HasOne(x => x.StaffProfile)
+            .WithMany(s => s.PermissionOverrides)
+            .HasForeignKey(x => x.StaffProfileId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(x => x.Permission)
+            .WithMany()
+            .HasForeignKey(x => x.PermissionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Admin cấp quyền được tham chiếu qua UserId.
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.AssignedByAdminId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
