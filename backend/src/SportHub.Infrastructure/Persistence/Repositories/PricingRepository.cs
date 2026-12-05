@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SportHub.Application.Interfaces.Repositories;
+using SportHub.Application.Services;
 using SportHub.Infrastructure.Persistence;
 
 namespace SportHub.Infrastructure.Persistence.Repositories;
@@ -16,7 +17,7 @@ public class PricingRepository(SportHubDbContext context) : IPricingRepository
     {
         var court = await context.Courts
             .AsNoTracking()
-            .Where(item => item.Id == courtId && item.IsActive)
+            .Where(item => item.Id == courtId && item.IsActive && item.Facility.IsActive && item.Sport.IsActive)
             .Select(item => new { item.FacilityId, item.SportId })
             .FirstOrDefaultAsync();
         if (court is null) return new Dictionary<int, decimal>();
@@ -42,14 +43,9 @@ public class PricingRepository(SportHubDbContext context) : IPricingRepository
             return fallbackSlots.ToDictionary(slotId => slotId, _ => 100_000m);
         }
 
-        var isWeekend = playDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-        var weekendMultiplier = isWeekend ? 1m + policy.WeekendSurchargePercent / 100m : 1m;
-        var configuredPrices = policy.PriceRuleDetails.ToDictionary(
-            rule => rule.TimeSlotId,
-            rule => decimal.Round(rule.HourlyRate * weekendMultiplier, 2, MidpointRounding.AwayFromZero));
         var slotIds = await context.TimeSlots.AsNoTracking().Select(slot => slot.Id).ToListAsync();
         return slotIds.ToDictionary(
             slotId => slotId,
-            slotId => configuredPrices.GetValueOrDefault(slotId, 100_000m));
+            slotId => SlotPriceCalculator.Calculate(policy, slotId, playDate));
     }
 }

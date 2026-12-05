@@ -157,20 +157,7 @@ public class CourtService(IUnitOfWork uow) : ICourtService
                 var rule = rules?.GetValueOrDefault(slot.Id);
                 var isPeak = rule?.IsPeakHour ?? slot.IsDefaultPeak;
 
-                var fallbackPrice = isPeak
-                    ? 120_000m
-                    : 100_000m;
-
-                var price = rule?.HourlyRate
-                    ?? (policy is not null && policy.BasePrice > 0
-                        ? policy.BasePrice
-                        : fallbackPrice);
-
-                if (policy is not null &&
-                    date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-                {
-                    price *= 1 + policy.WeekendSurchargePercent / 100;
-                }
+                var price = SlotPriceCalculator.Calculate(policy, slot.Id, date);
 
                 var status = await uow.Bookings.GetSlotStatusAsync(
                     court.Id, date, slot.Id);
@@ -194,6 +181,28 @@ public class CourtService(IUnitOfWork uow) : ICourtService
         }
 
         return result;
+    }
+
+    public async Task SetCourtActiveAsync(int courtId, bool isActive, int userId)
+    {
+        var court = await uow.Courts.GetByIdAsync(courtId)
+            ?? throw new NotFoundException("Sân", courtId);
+
+        await EnsureFacilityAccessAsync(userId, court.FacilityId);
+
+        if (isActive)
+        {
+            var facility = await uow.Facilities.GetByIdAsync(court.FacilityId)
+                ?? throw new NotFoundException("Cơ sở", court.FacilityId);
+            if (!facility.IsActive)
+                throw new ConflictException("Không thể kích hoạt sân thuộc cơ sở đã ngừng hoạt động.");
+
+            if (await uow.Facilities.GetSportByIdAsync(court.SportId) is null)
+                throw new ConflictException("Không thể kích hoạt sân thuộc bộ môn đã ngừng hoạt động.");
+        }
+
+        court.IsActive = isActive;
+        await uow.SaveChangesAsync();
     }
 
     public async Task LockCourtForMaintenanceAsync(

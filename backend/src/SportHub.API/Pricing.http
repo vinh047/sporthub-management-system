@@ -1,0 +1,12 @@
+@baseUrl = http://localhost:5000
+@adminToken = replace-with-admin-jwt
+
+### Load the exact price policy for editing (hasPolicy=false means none exists yet)
+GET {{baseUrl}}/api/pricing/policies?facilityId=1&sportId=1&effectiveFrom=2026-12-05
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+### Invalid identifiers return a validation error
+GET {{baseUrl}}/api/pricing/policies?facilityId=0&sportId=1&effectiveFrom=2026-12-05
+Authorization: Bearer {{adminToken}}
+Accept: application/json

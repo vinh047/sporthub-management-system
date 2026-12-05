@@ -61,6 +61,19 @@ public class CourtController(ICourtService courtService) : ApiControllerBase
             BaseResponse<IEnumerable<CourtResponse>>.Ok(result));
     }
 
+    [HttpPatch("{id:int}/active")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("COURT")]
+    public async Task<ActionResult<BaseResponse>> SetActive(
+        int id,
+        [FromBody] SetCourtActiveRequest request)
+    {
+        await courtService.SetCourtActiveAsync(id, request.IsActive, RequiredUserId);
+        return Ok(BaseResponse.Ok(request.IsActive
+            ? "Đã kích hoạt sân."
+            : "Đã tạm dừng sân."));
+    }
+
     /// <summary>Khóa sân để bảo trì</summary>
     [HttpPost("maintenance")]
     [Authorize(Roles = "ADMIN,STAFF")]

@@ -126,12 +126,12 @@ function Hero() {
             theo thời gian thực, giữ chỗ và thanh toán ngay — không cần gọi điện.
           </p>
           <div className="flex flex-wrap gap-4 mb-12">
-            <button type="button" onClick={() => notifyComingSoon('schedule')} className="flex items-center gap-2 px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-800 font-semibold shadow-lg">
+            <button type="button" onClick={() => document.getElementById('quick-search')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-800 font-semibold shadow-lg">
               <Search size={18} /> Tìm sân trống
             </button>
-            <a href="#quick-search" className="px-7 py-3.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 font-semibold text-white">
+            <Link to="/facilities" className="px-7 py-3.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 font-semibold text-white">
               Xem tất cả sân
-            </a>
+            </Link>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 max-w-xl">
             {STATS.map((s) => (

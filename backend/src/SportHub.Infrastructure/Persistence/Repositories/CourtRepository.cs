@@ -10,7 +10,8 @@ public class CourtRepository(SportHubDbContext context)
     public async Task<IEnumerable<Court>> GetAvailableCourtsAsync(
         int facilityId, int sportId, DateOnly date)
         => await _dbSet
-            .Where(c => c.FacilityId == facilityId && c.SportId == sportId && c.IsActive)
+            .Where(c => c.FacilityId == facilityId && c.Facility.IsActive &&
+                        c.SportId == sportId && c.Sport.IsActive && c.IsActive)
             .Include(c => c.Sport)
             .ToListAsync();
 

@@ -9,6 +9,24 @@ namespace SportHub.API.Controllers;
 [Route("api/[controller]")]
 public class PricingController(IPricingService pricingService) : ApiControllerBase
 {
+    /// <summary>Trả về policy đã lưu chính xác cho cơ sở, bộ môn và ngày hiệu lực.</summary>
+    [HttpGet("policies")]
+    [Authorize(Roles = "ADMIN")]
+    [ProducesResponseType(typeof(BaseResponse<PricePolicyLookupResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<BaseResponse<PricePolicyLookupResponse>>> GetPolicy(
+        [FromQuery] int facilityId,
+        [FromQuery] int sportId,
+        [FromQuery] DateOnly effectiveFrom,
+        CancellationToken cancellationToken)
+    {
+        var result = await pricingService.GetPricePolicyAsync(
+            facilityId,
+            sportId,
+            effectiveFrom,
+            cancellationToken);
+        return Ok(BaseResponse<PricePolicyLookupResponse>.Ok(result));
+    }
+
     [HttpPost("policies")]
     [Authorize(Roles = "ADMIN")]
     public async Task<ActionResult<BaseResponse>> UpsertPolicy(

@@ -7,6 +7,7 @@ import { ProtectedRoute } from './utils/authGuard';
 import LoginPage from './page/auth/LoginPage';
 import RegisterPage from './page/auth/RegisterPage';
 import HomePage from './page/user/HomePage';
+import PublicFacilitiesPage from './page/user/PublicFacilitiesPage';
 import SocialSessionDetailPage from './page/user/SocialSessionDetailPage';
 import SocialSessionsPage from './page/user/SocialSessionsPage';
 import TournamentHubPage, {
@@ -69,6 +70,7 @@ function App() {
     <Routes>
     {/* ================= PUBLIC ROUTES ================= */ }
     < Route path = "/" element = {< HomePage />} />
+        < Route path = "/facilities" element = {< PublicFacilitiesPage />} />
         < Route path = "/social" element = {< SocialSessionsPage />} />
             < Route path = "/social/:id" element = {< SocialSessionDetailPage />} />
                 < Route path = "/tournaments" element = {< TournamentHubPage />} />

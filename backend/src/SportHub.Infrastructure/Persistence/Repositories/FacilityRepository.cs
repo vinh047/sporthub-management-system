@@ -22,6 +22,14 @@ public class FacilityRepository(SportHubDbContext context)
         => _dbSet.Include(f => f.Courts).ThenInclude(c => c.Sport)
             .FirstOrDefaultAsync(f => f.Id == id);
 
+    public Task<bool> FacilityNameExistsAsync(string name, int? exceptId = null)
+    {
+        var normalizedName = name.Trim().ToLower();
+        return _dbSet.AnyAsync(f =>
+            (exceptId == null || f.Id != exceptId) &&
+            f.Name.ToLower() == normalizedName);
+    }
+
     public async Task<IEnumerable<TimeSlot>> GetTimeSlotsAsync()
     {
         await DataSeeder.EnsureSchemaUpToDateAsync(_context);
@@ -92,10 +100,14 @@ public class FacilityRepository(SportHubDbContext context)
             .FirstOrDefaultAsync();
 
     public Task<PricePolicy?> GetPricePolicyByEffectiveDateAsync(
-        int facilityId, int sportId, DateOnly effectiveFrom)
+        int facilityId,
+        int sportId,
+        DateOnly effectiveFrom,
+        CancellationToken cancellationToken = default)
         => _context.PricePolicies.Include(p => p.PriceRuleDetails)
             .FirstOrDefaultAsync(p => p.FacilityId == facilityId &&
-                p.SportId == sportId && p.EffectiveFrom == effectiveFrom);
+                p.SportId == sportId && p.EffectiveFrom == effectiveFrom,
+                cancellationToken);
 
     public Task<bool> HasMaintenanceOverlapAsync(
         int courtId, DateOnly date, TimeOnly start, TimeOnly end)

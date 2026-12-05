@@ -18,6 +18,8 @@ public interface ICourtService
         int sportId,
         DateOnly date);
 
+    Task SetCourtActiveAsync(int courtId, bool isActive, int userId);
+
     Task LockCourtForMaintenanceAsync(
         LockCourtRequest request,
         int createdByUserId);
