@@ -1,11 +1,13 @@
 import { axiosInstance } from './axiosInstance';
 import { requestAction, requestData } from './apiResponse';
 import type { ApiResponse } from './checkHealth';
-import type { Court, CourtAvailability, Facility, FacilityDetail, SlotAvailability, Sport } from './facilityModels';
+import type { Court, CourtAvailability, Facility, FacilityDetail, PricePolicyLookup, SlotAvailability, Sport } from './facilityModels';
 import type {
   CreateCourtRequest, CreateCourtsRequest, CreateFacilityRequest, LockCourtRequest,
   SaveSportRequest, UpdateFacilityRequest, UpsertPricePolicyRequest,
 } from './facilityModels';
+
+const FALLBACK_SLOT_PRICE = 100000;
 
 const buildFallbackSlots = (): SlotAvailability[] =>
   Array.from({ length: 17 }, (_, index) => {
@@ -19,7 +21,7 @@ const buildFallbackSlots = (): SlotAvailability[] =>
       isAvailable: true,
       status: 'Available',
       isPeakHour,
-      price: isPeakHour ? 120000 : 100000,
+      price: FALLBACK_SLOT_PRICE,
     };
   });
 
@@ -31,7 +33,7 @@ const ensureCourtSlots = (courts: CourtAvailability[]): CourtAvailability[] =>
         ? court.slots.map((s) => ({
             ...s,
             status: s.status ?? (s.isAvailable ? 'Available' : 'Confirmed'),
-            price: s.price > 0 ? s.price : s.isPeakHour ? 120000 : 100000,
+            price: s.price > 0 ? s.price : FALLBACK_SLOT_PRICE,
           }))
         : buildFallbackSlots(),
   }));
@@ -58,6 +60,12 @@ export const facilityApi = {
     requestData(axiosInstance.post<ApiResponse<Court>>('/court', body)),
   createCourts: (body: CreateCourtsRequest) =>
     requestData(axiosInstance.post<ApiResponse<Court[]>>('/court/batch', body)),
+  setCourtActive: (id: number, isActive: boolean) =>
+    requestAction(axiosInstance.patch<ApiResponse<unknown>>(`/court/${id}/active`, { isActive })),
+  getPricePolicy: (facilityId: number, sportId: number, effectiveFrom: string) =>
+    requestData(axiosInstance.get<ApiResponse<PricePolicyLookup>>('/pricing/policies', {
+      params: { facilityId, sportId, effectiveFrom },
+    })),
   getAvailability: (facilityId: number, sportId: number, date: string) =>
     requestData(axiosInstance.get<ApiResponse<CourtAvailability[]>>('/court/availability', {
       params: { facilityId, sportId, date },

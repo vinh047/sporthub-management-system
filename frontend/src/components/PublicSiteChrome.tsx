@@ -23,6 +23,7 @@ const NAV: {
 }[] = [
   { label: "Trang chủ", href: "#top" },
   { label: "Tìm sân", href: "#quick-search" },
+  { label: "Cơ sở & bảng giá", to: "/facilities" },
   { label: "Lịch đặt sân", to: "/player/booking" },
   { label: "Social", feature: "social" },
   { label: "Giải đấu", to: "/tournaments" },

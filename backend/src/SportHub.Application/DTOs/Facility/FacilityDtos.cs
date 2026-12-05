@@ -59,6 +59,8 @@ public record CourtResponse(
 
 public record CourtSummary(int Id, string CourtName, string SportName, bool IsActive);
 
+public record SetCourtActiveRequest(bool IsActive);
+
 public record CourtAvailabilityResponse(
     int CourtId,
     string CourtName,
@@ -98,6 +100,20 @@ public record PriceRuleDetailDto(
     decimal HourlyRate,
     bool IsPeakHour
 );
+
+/// <summary>Giá đã cấu hình cho một cơ sở, môn thể thao và ngày hiệu lực.</summary>
+public sealed record PricePolicyResponse(
+    int FacilityId,
+    int SportId,
+    decimal BasePrice,
+    decimal WeekendSurchargePercent,
+    DateOnly EffectiveFrom,
+    IReadOnlyList<PriceRuleDetailDto> Rules);
+
+/// <summary>Kết quả tra cứu policy theo ngày hiệu lực, kể cả khi chưa có cấu hình.</summary>
+public sealed record PricePolicyLookupResponse(
+    bool HasPolicy,
+    PricePolicyResponse? Policy);
 
 public record SlotPriceBreakdownResponse(
     int CourtId,

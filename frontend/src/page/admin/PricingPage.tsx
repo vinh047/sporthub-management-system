@@ -9,6 +9,8 @@ import type { Facility, SlotAvailability, Sport } from '../../api/facilityModels
 const inputClass = 'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 focus:border-red-600 focus:outline-none focus:ring-4 focus:ring-red-600/10';
 const today = () => new Date().toLocaleDateString('sv-SE');
 type EditableSlot = SlotAvailability & { hourlyRate: number; peak: boolean };
+const DEFAULT_BASE_PRICE = 100000;
+const DEFAULT_WEEKEND_SURCHARGE = 20;
 
 export default function PricingPage() {
   const [facilities, setFacilities] = useState<Facility[]>([]);
@@ -23,6 +25,8 @@ export default function PricingPage() {
   const [loading, setLoading] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadedPolicyKey, setLoadedPolicyKey] = useState('');
+  const [loadedExistingPolicy, setLoadedExistingPolicy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +42,7 @@ export default function PricingPage() {
   }, []);
 
   const totalPeak = useMemo(() => slots.filter((slot) => slot.peak).length, [slots]);
+  const policyKey = `${facilityId}:${sportId}:${effectiveFrom}:${availabilityDate}`;
 
   const loadSlots = async () => {
     if (!facilityId || !sportId) {
@@ -46,13 +51,26 @@ export default function PricingPage() {
     }
     setLoadingSlots(true);
     try {
-      const courts = await facilityApi.getAvailability(Number(facilityId), Number(sportId), availabilityDate);
+      const [courts, policyLookup] = await Promise.all([
+        facilityApi.getAvailability(Number(facilityId), Number(sportId), availabilityDate),
+        facilityApi.getPricePolicy(Number(facilityId), Number(sportId), effectiveFrom),
+      ]);
+      if (policyLookup.hasPolicy && !policyLookup.policy) {
+        throw new Error('Dữ liệu policy trả về không nhất quán.');
+      }
+      const policy = policyLookup.policy;
       const firstSlots = courts[0]?.slots ?? [];
+      const rulesBySlot = new Map(policy?.rules.map((rule) => [rule.timeSlotId, rule]) ?? []);
+      const policyBasePrice = policy?.basePrice ?? DEFAULT_BASE_PRICE;
+      setBasePrice(String(policyBasePrice));
+      setWeekendSurcharge(String(policy?.weekendSurchargePercent ?? DEFAULT_WEEKEND_SURCHARGE));
       setSlots(firstSlots.map((slot) => ({
         ...slot,
-        hourlyRate: slot.price || Number(basePrice),
-        peak: slot.isPeakHour,
+        hourlyRate: rulesBySlot.get(slot.timeSlotId)?.hourlyRate ?? policyBasePrice,
+        peak: rulesBySlot.get(slot.timeSlotId)?.isPeakHour ?? slot.isPeakHour,
       })));
+      setLoadedPolicyKey(policyKey);
+      setLoadedExistingPolicy(policyLookup.hasPolicy);
       if (!firstSlots.length) toast('Không tìm thấy sân/khung giờ cho bộ môn và cơ sở này.');
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -66,8 +84,8 @@ export default function PricingPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!facilityId || !sportId || slots.length === 0) {
-      toast.error('Hãy tải danh sách khung giờ trước khi lưu bảng giá.');
+    if (!facilityId || !sportId || slots.length === 0 || loadedPolicyKey !== policyKey) {
+      toast.error('Hãy tải lại khung giờ và policy cho các lựa chọn hiện tại trước khi lưu.');
       return;
     }
     setSaving(true);
@@ -84,6 +102,7 @@ export default function PricingPage() {
           isPeakHour: slot.peak,
         })),
       });
+      setLoadedExistingPolicy(true);
       toast.success('Đã lưu bảng giá.');
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -104,30 +123,30 @@ export default function PricingPage() {
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Cơ sở</span>
-            <select required disabled={loading || facilities.length === 0} value={facilityId} onChange={(e) => { setFacilityId(e.target.value); setSlots([]); }} className={inputClass}>
+            <select required disabled={loading || facilities.length === 0} value={facilityId} onChange={(e) => { setFacilityId(e.target.value); setSlots([]); setLoadedPolicyKey(''); }} className={inputClass}>
               {facilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name}</option>)}
             </select>
           </label>
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Bộ môn</span>
-            <select required disabled={sports.length === 0} value={sportId} onChange={(e) => { setSportId(e.target.value); setSlots([]); }} className={inputClass}>
+            <select required disabled={sports.length === 0} value={sportId} onChange={(e) => { setSportId(e.target.value); setSlots([]); setLoadedPolicyKey(''); }} className={inputClass}>
               {sports.map((sport) => <option key={sport.id} value={sport.id}>{sport.sportName}</option>)}
             </select>
           </label>
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Ngày hiệu lực</span>
-            <input required type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className={inputClass} />
+            <input required type="date" value={effectiveFrom} onChange={(e) => { setEffectiveFrom(e.target.value); setSlots([]); setLoadedPolicyKey(''); }} className={inputClass} />
           </label>
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Ngày xem khung giờ</span>
-            <input required type="date" value={availabilityDate} onChange={(e) => setAvailabilityDate(e.target.value)} className={inputClass} />
+            <input required type="date" value={availabilityDate} onChange={(e) => { setAvailabilityDate(e.target.value); setSlots([]); setLoadedPolicyKey(''); }} className={inputClass} />
           </label>
         </section>
 
         <section className="grid gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-2">
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Giá cơ bản (đồng/slot)</span>
-            <input required type="number" min={0} step={1000} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} className={inputClass} />
+            <input required type="number" min={1} step={1000} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} className={inputClass} />
           </label>
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-gray-700">Phụ thu cuối tuần (%)</span>
@@ -152,7 +171,7 @@ export default function PricingPage() {
               <tbody className="divide-y divide-gray-100">
                 {slots.map((slot) => <tr key={slot.timeSlotId}>
                   <td className="px-4 py-3 font-medium text-gray-800">{slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)} <span className="text-xs text-gray-400">#{slot.timeSlotId}</span></td>
-                  <td className="px-4 py-3"><input aria-label={`Giá slot ${slot.timeSlotId}`} type="number" min={0} step={1000} value={slot.hourlyRate} onChange={(e) => updateSlot(slot.timeSlotId, { hourlyRate: Number(e.target.value) })} className="w-36 rounded-lg border border-gray-200 px-3 py-2 focus:border-red-600 focus:outline-none" /></td>
+                  <td className="px-4 py-3"><input aria-label={`Giá slot ${slot.timeSlotId}`} type="number" min={1} step={1000} value={slot.hourlyRate} onChange={(e) => updateSlot(slot.timeSlotId, { hourlyRate: Number(e.target.value) })} className="w-36 rounded-lg border border-gray-200 px-3 py-2 focus:border-red-600 focus:outline-none" /></td>
                   <td className="px-4 py-3"><label className="inline-flex items-center gap-2"><input type="checkbox" checked={slot.peak} onChange={(e) => updateSlot(slot.timeSlotId, { peak: e.target.checked })} className="accent-red-700" /><span>{slot.peak ? 'Cao điểm' : 'Giờ thường'}</span></label></td>
                   <td className="px-4 py-3 text-gray-500">{slot.price.toLocaleString('vi-VN')} đ</td>
                 </tr>)}
@@ -169,7 +188,11 @@ export default function PricingPage() {
             {saving ? <LoaderCircle size={17} className="animate-spin" /> : <BadgeDollarSign size={17} />}Lưu cấu hình giá
           </button>
         </div>
-        <p className="text-xs text-amber-700">Backend hiện tạo policy mới khi lưu; cần phối hợp hoàn thiện cập nhật policy hiện có trước khi dùng thay đổi này trên dữ liệu production.</p>
+        <p className="text-xs text-muted">
+          {loadedPolicyKey === policyKey && loadedExistingPolicy
+            ? 'Đã tải cấu hình đang có đúng ngày hiệu lực; khi lưu, policy này sẽ được cập nhật.'
+            : 'Nếu chưa có policy đúng ngày hiệu lực, lưu sẽ tạo policy mới. Khi tính giá, hệ thống chọn policy có ngày hiệu lực gần nhất nhưng không vượt ngày chơi.'}
+        </p>
       </form>
     </div>
   );

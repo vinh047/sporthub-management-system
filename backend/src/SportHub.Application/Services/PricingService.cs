@@ -8,20 +8,14 @@ namespace SportHub.Application.Services;
 
 public class PricingService(IUnitOfWork uow) : IPricingService
 {
-    private const decimal FallbackSlotPrice = 100_000m;
-
     public async Task<decimal> CalculateSlotPriceAsync(int courtId, DateOnly playDate, int timeSlotId)
     {
         var court = await uow.Courts.GetWithRelationsAsync(courtId)
             ?? throw new NotFoundException("Sân", courtId);
-        var slot = (await uow.Facilities.GetTimeSlotsAsync()).FirstOrDefault(s => s.Id == timeSlotId)
+        _ = (await uow.Facilities.GetTimeSlotsAsync()).FirstOrDefault(s => s.Id == timeSlotId)
             ?? throw new NotFoundException("Khung giờ", timeSlotId);
         var policy = await uow.Facilities.GetPricePolicyAsync(court.FacilityId, court.SportId, playDate);
-        var rule = policy?.PriceRuleDetails.FirstOrDefault(r => r.TimeSlotId == timeSlotId);
-        var price = rule?.HourlyRate ?? policy?.BasePrice ?? FallbackSlotPrice;
-        if (policy is not null && playDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            price *= 1 + policy.WeekendSurchargePercent / 100;
-        return price;
+        return SlotPriceCalculator.Calculate(policy, timeSlotId, playDate);
     }
 
     public async Task<SlotPriceBreakdownResponse> GetSlotPriceBreakdownAsync(
@@ -33,14 +27,10 @@ public class PricingService(IUnitOfWork uow) : IPricingService
             ?? throw new NotFoundException("Khung giờ", timeSlotId);
         var policy = await uow.Facilities.GetPricePolicyAsync(court.FacilityId, court.SportId, playDate);
         var rule = policy?.PriceRuleDetails.FirstOrDefault(r => r.TimeSlotId == timeSlotId);
-        var isFallback = policy is null || rule is null;
-        var basePrice = rule?.HourlyRate ?? policy?.BasePrice ?? FallbackSlotPrice;
-        var weekendSurcharge = policy is not null &&
-            playDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday
-            ? basePrice * policy.WeekendSurchargePercent / 100
-            : 0;
-        var finalPrice = decimal.Round(basePrice + weekendSurcharge, 2, MidpointRounding.AwayFromZero);
-        return new(courtId, timeSlotId, basePrice, 1m, weekendSurcharge, finalPrice, isFallback);
+        var basePrice = rule?.HourlyRate ?? policy?.BasePrice ?? SlotPriceCalculator.FallbackSlotPrice;
+        var finalPrice = SlotPriceCalculator.Calculate(policy, timeSlotId, playDate);
+        return new(courtId, timeSlotId, basePrice, 1m, finalPrice - basePrice, finalPrice,
+            policy is null);
     }
 
     public async Task<IReadOnlyDictionary<int, decimal>> GetSlotPricesAsync(int courtId, DateOnly playDate)
@@ -55,14 +45,45 @@ public class PricingService(IUnitOfWork uow) : IPricingService
         return prices;
     }
 
+    public async Task<PricePolicyLookupResponse> GetPricePolicyAsync(
+        int facilityId,
+        int sportId,
+        DateOnly effectiveFrom,
+        CancellationToken cancellationToken = default)
+    {
+        if (facilityId <= 0 || sportId <= 0)
+            throw new ValidationException(["Cơ sở hoặc bộ môn không hợp lệ."]);
+
+        var policy = await uow.Facilities.GetPricePolicyByEffectiveDateAsync(
+            facilityId,
+            sportId,
+            effectiveFrom,
+            cancellationToken);
+        if (policy is null)
+            return new PricePolicyLookupResponse(false, null);
+
+        return new PricePolicyLookupResponse(true, new PricePolicyResponse(
+                policy.FacilityId,
+                policy.SportId,
+                policy.BasePrice,
+                policy.WeekendSurchargePercent,
+                policy.EffectiveFrom,
+                policy.PriceRuleDetails
+                    .Select(rule => new PriceRuleDetailDto(
+                        rule.TimeSlotId,
+                        rule.HourlyRate,
+                        rule.IsPeakHour))
+                    .ToList()));
+    }
+
     public async Task UpsertPricePolicyAsync(UpsertPricePolicyRequest request)
     {
-        if (request.BasePrice < 0 || request.WeekendSurchargePercent < 0 ||
+        if (request.BasePrice <= 0 || request.WeekendSurchargePercent < 0 ||
             request.WeekendSurchargePercent > 1000)
-            throw new ValidationException(["Giá không được âm và phụ thu cuối tuần không được vượt quá 1000%."]);
-        if (request.Rules is null || request.Rules.Any(r => r.HourlyRate < 0) ||
+            throw new ValidationException(["Giá cơ bản phải lớn hơn 0 và phụ thu cuối tuần không được vượt quá 1000%."]);
+        if (request.Rules is null || request.Rules.Any(r => r.HourlyRate <= 0) ||
             request.Rules.Select(r => r.TimeSlotId).Distinct().Count() != request.Rules.Count)
-            throw new ValidationException(["Danh sách giá theo khung giờ không hợp lệ hoặc có khung giờ trùng."]);
+            throw new ValidationException(["Giá từng khung giờ phải lớn hơn 0; danh sách không hợp lệ hoặc có khung giờ trùng."]);
         _ = await uow.Facilities.GetByIdAsync(request.FacilityId)
             ?? throw new NotFoundException("Cơ sở", request.FacilityId);
         _ = await uow.Facilities.GetSportByIdAsync(request.SportId)

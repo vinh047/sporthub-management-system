@@ -101,3 +101,17 @@ export interface UpsertPricePolicyRequest {
   effectiveFrom: string;
   rules: { timeSlotId: number; hourlyRate: number; isPeakHour: boolean }[];
 }
+
+export interface PricePolicy {
+  facilityId: number;
+  sportId: number;
+  basePrice: number;
+  weekendSurchargePercent: number;
+  effectiveFrom: string;
+  rules: { timeSlotId: number; hourlyRate: number; isPeakHour: boolean }[];
+}
+
+export interface PricePolicyLookup {
+  hasPolicy: boolean;
+  policy: PricePolicy | null;
+}
