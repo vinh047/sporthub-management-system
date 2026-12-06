@@ -20,9 +20,9 @@ const STATS = [
 
 const SERVICES: { title: string; description: string; to: string; icon: LucideIcon; tint: string }[] = [
   { title: 'Đặt sân online', description: 'Xem lịch trống theo thời gian thực, giữ chỗ 10 phút và thanh toán bằng VietQR.', to: '/player/booking', icon: CalendarDays, tint: 'bg-red-50 text-red-700' },
-  { title: 'Buổi chơi Social', description: 'Mua vé tham gia buổi giao lưu hợp trình độ, không lo thiếu người.', to: '/social', icon: Users, tint: 'bg-amber-50 text-amber-600' },
-  { title: 'Giải đấu', description: 'Đăng ký đội, xem điều lệ giải đấu và danh sách các đội tham dự.', to: '/tournaments', icon: Trophy, tint: 'bg-emerald-50 text-emerald-600' },
-  { title: 'Ưu đãi thành viên', description: 'Xem các chương trình khuyến mãi đang mở và đăng nhập để nhận voucher.', to: '/vouchers', icon: Crown, tint: 'bg-purple-50 text-purple-600' },
+  { title: 'Buổi chơi Social', description: 'Mua vé tham gia buổi giao lưu hợp trình độ, không lo thiếu người.', to: '/social', icon: Users, tint: 'bg-gray-100 text-gray-700' },
+  { title: 'Giải đấu', description: 'Đăng ký đội, xem điều lệ giải đấu và danh sách các đội tham dự.', to: '/tournaments', icon: Trophy, tint: 'bg-gray-100 text-gray-700' },
+  { title: 'Ưu đãi thành viên', description: 'Xem các chương trình khuyến mãi đang mở và đăng nhập để nhận voucher.', to: '/vouchers', icon: Crown, tint: 'bg-red-50 text-red-700' },
 ];
 
 const STEPS = [
@@ -103,7 +103,7 @@ function QuickSearch() {
           </div>;
         })}
       </div>}
-      {!loading && (sports.length === 0 || facilities.length === 0) && <p className="text-xs text-amber-700">Chưa có danh mục môn thể thao hoặc cơ sở hoạt động.</p>}
+      {!loading && (sports.length === 0 || facilities.length === 0) && <p className="text-xs text-red-700">Chưa có danh mục môn thể thao hoặc cơ sở hoạt động.</p>}
     </form>
   );
 }
