@@ -11,12 +11,25 @@ using SportHub.Infrastructure.Persistence.Seed;
 using SportHub.API.Services;
 using SportHub.Infrastructure.BackgroundJobs;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.FileProviders;
 
 var seedRequested = args.Any(argument =>
     string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase));
 
 var builder = WebApplication.CreateBuilder(args.Where(argument =>
     !string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase)).ToArray());
+
+var webRootPath = builder.Environment.WebRootPath;
+if (string.IsNullOrWhiteSpace(webRootPath))
+{
+    webRootPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+    builder.Environment.WebRootPath = webRootPath;
+}
+
+Directory.CreateDirectory(webRootPath);
+builder.Environment.WebRootFileProvider = new CompositeFileProvider(
+    builder.Environment.WebRootFileProvider,
+    new PhysicalFileProvider(webRootPath));
 
 // ── Serilog ──────────────────────────────────────────────────
 Log.Logger = new LoggerConfiguration()
