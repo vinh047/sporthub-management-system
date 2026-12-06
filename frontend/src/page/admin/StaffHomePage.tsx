@@ -5,7 +5,6 @@ import {
     ArrowRight,
     CalendarDays,
     CircleAlert,
-    ClipboardCheck,
     ScanLine,
     Store,
     Swords,
@@ -77,25 +76,22 @@ const ACTIONS: ActionItem[] = [
         ],
     },
     {
-        label: 'Buổi chơi Social',
-        description: 'Tạo và quản lý buổi chơi tại cơ sở',
+        label: 'Buổi chơi Social & điểm danh',
+        description: 'Tạo buổi chơi, quản lý người tham gia và check-in',
         icon: CalendarDays,
         to: '/staff/social',
-        requiredPermissions: [],
-    },
-    {
-        label: 'Điểm danh Social',
-        description: 'Check-in người tham gia buổi Social',
-        icon: ClipboardCheck,
-        feature: 'socialCheckin',
-        requiredPermissions: [],
+        requiredPermissions: [
+            { resource: 'SOCIAL', action: 'ACCESS' },
+        ],
     },
     {
         label: 'Quản lý giải đấu',
         description: 'Tạo giải đấu, xem danh sách đội đăng ký',
         icon: Swords,
         to: '/staff/tournaments',
-        requiredPermissions: [],
+        requiredPermissions: [
+            { resource: 'TOURNAMENT', action: 'ACCESS' },
+        ],
     },
 ];
 

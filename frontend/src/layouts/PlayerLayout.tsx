@@ -3,20 +3,17 @@ import type { LucideIcon } from 'lucide-react';
 import { CalendarDays, House, ReceiptText, TicketPercent, Trophy, Users, ChartNoAxesColumnIncreasing } from 'lucide-react';
 import Brand from '../components/Brand';
 import UserMenu from '../components/UserMenu';
-import { notifyComingSoon } from '../utils/comingSoon';
-import type { FeatureKey } from '../utils/comingSoon';
 import NotificationBell from '../components/NotificationBell';
 
-// Mỗi người thêm mục menu người chơi của mình vào đây.
-// Có "feature" = trang chưa làm: bấm sẽ hiện người phụ trách. Làm xong thì xóa "feature" và thêm route.
-const MENU: { to: string; label: string; icon: LucideIcon; feature?: FeatureKey }[] = [
+// Mỗi mục menu người chơi phải trỏ tới một route đã được triển khai.
+const MENU: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/player', label: 'Trang chủ', icon: House },
-  { to: '/player/booking', label: 'Đặt sân', icon: CalendarDays, feature: 'booking' },
-  { to: '/player/my-bookings', label: 'Đơn của tôi', icon: ReceiptText, feature: 'myBookings' },
+  { to: '/player/booking', label: 'Đặt sân', icon: CalendarDays },
+  { to: '/player/my-bookings', label: 'Đơn của tôi', icon: ReceiptText },
   { to: '/player/social', label: 'Social', icon: Users },
   { to: '/player/social-tickets', label: 'Vé Social', icon: TicketPercent },
   { to: '/player/rating', label: 'Trình độ & uy tín', icon: ChartNoAxesColumnIncreasing },
-  { to: '/player/tournaments', label: 'Giải đấu', icon: Trophy, feature: 'tournaments' },
+  { to: '/player/tournaments', label: 'Giải đấu', icon: Trophy },
   { to: '/player/vouchers', label: 'Ưu đãi', icon: TicketPercent },
 ];
 
@@ -60,14 +57,7 @@ export default function PlayerLayout() {
   );
 }
 
-function MenuItem({ to, label, icon: Icon, feature }: (typeof MENU)[number]) {
-  if (feature) {
-    return (
-      <button type="button" onClick={() => notifyComingSoon(feature)} className={`${itemClass} text-gray-600 hover:bg-gray-100 hover:text-gray-900`}>
-        <Icon size={18} /> {label}
-      </button>
-    );
-  }
+function MenuItem({ to, label, icon: Icon }: (typeof MENU)[number]) {
   return (
     <NavLink
       to={to}

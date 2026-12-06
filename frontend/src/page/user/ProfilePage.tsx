@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { UserRound, Save, Camera, Trash2 } from 'lucide-react';
 import { authApi } from '../../api/authApi';
 import { avatarApi } from '../../api/avatarApi';
+import { getErrorMessage } from '../../api/errors';
 import { playerProfileApi } from '../../api/playerProfileApi';
 import { useAuthStore } from '../../store/authStore';
 
@@ -69,8 +70,8 @@ export default function ProfilePage() {
             return;
         }
 
-        if (file.size > 2 * 1024 * 1024) {
-            toast.error('Ảnh không được vượt quá 2MB.');
+        if (file.size > 5 * 1024 * 1024) {
+            toast.error('Ảnh không được vượt quá 5 MB.');
             event.target.value = '';
             return;
         }
@@ -117,11 +118,7 @@ export default function ProfilePage() {
 
             toast.success('Cập nhật ảnh đại diện thành công!');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể tải ảnh đại diện lên.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setAvatarLoading(false);
         }
@@ -151,11 +148,7 @@ export default function ProfilePage() {
 
             toast.success('Đã xóa ảnh đại diện.');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể xóa ảnh đại diện.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setAvatarLoading(false);
         }
@@ -246,7 +239,7 @@ title = "Chọn ảnh đại diện"
         < input
 id = "avatarFile"
 type = "file"
-accept = "image/*"
+accept = "image/jpeg,image/png,image/webp,.jfif"
 onChange = { handleChooseAvatar }
 className = "hidden"
     />
@@ -260,7 +253,7 @@ className = "hidden"
                 Ảnh đại diện tài khoản
                     </p>
                     < p className = "mt-2 text-xs text-gray-400" >
-                        Chọn ảnh JPG, PNG hoặc WEBP.Dung lượng tối đa 5MB.
+                        Chọn ảnh JPG/JPEG, PNG hoặc WEBP. Dung lượng tối đa 5 MB.
                         </p>
 
 {

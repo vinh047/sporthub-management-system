@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from 'react';
+import { Bell, RefreshCw } from 'lucide-react';
 import { useNotificationStore } from '../store/notificationStore';
 
 export default function NotificationBell() {
@@ -35,7 +36,9 @@ export default function NotificationBell() {
     aria-label="Thông báo"
     aria-expanded={ isOpen }
             >
-        <span className="notification-bell-icon" >🔔</span>
+        <span className="notification-bell-icon">
+            <Bell size={19} aria-hidden="true" />
+        </span>
 
     {
         unreadCount > 0 && (
@@ -65,13 +68,14 @@ export default function NotificationBell() {
     </span>
     </div>
 
-    < button
-type = "button"
-onClick = {() => void fetchNotifications()}
-title = "Làm mới"
+    <button
+        type="button"
+        onClick={() => void fetchNotifications()}
+        title="Làm mới"
+        aria-label="Làm mới thông báo"
     >
-                                ↻
-</button>
+        <RefreshCw size={18} aria-hidden="true" />
+    </button>
     </div>
 
     < div className = "notification-list" >
@@ -101,9 +105,9 @@ title = "Làm mới"
 }
                                         }}
                                     >
-    <div className="notification-item-icon" >
-                                            🔔
-</div>
+    <div className="notification-item-icon">
+        <Bell size={18} aria-hidden="true" />
+    </div>
 
     < div className = "notification-item-content" >
         <strong>{ item.title } </strong>

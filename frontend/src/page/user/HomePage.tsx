@@ -4,9 +4,6 @@ import { Link } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { ArrowRight, CalendarDays, Crown, Search, Trophy, Users } from 'lucide-react';
 import { PublicSiteFooter, PublicSiteHeader } from '../../components/PublicSiteChrome';
-import SystemStatus from '../../components/SystemStatus';
-import { notifyComingSoon } from '../../utils/comingSoon';
-import type { FeatureKey } from '../../utils/comingSoon';
 import { facilityApi } from '../../api/facilityApi';
 import type { CourtAvailability, Facility, Sport } from '../../api/facilityModels';
 import { getErrorMessage } from '../../api/errors';
@@ -21,9 +18,9 @@ const STATS = [
   { value: 'Live', label: 'Lịch sân thời gian thực' },
 ];
 
-const SERVICES: { title: string; description: string; feature?: FeatureKey; to?: string; icon: LucideIcon; tint: string }[] = [
+const SERVICES: { title: string; description: string; to: string; icon: LucideIcon; tint: string }[] = [
   { title: 'Đặt sân online', description: 'Xem lịch trống theo thời gian thực, giữ chỗ 10 phút và thanh toán bằng VietQR.', to: '/player/booking', icon: CalendarDays, tint: 'bg-red-50 text-red-700' },
-  { title: 'Buổi chơi Social', description: 'Mua vé tham gia buổi giao lưu hợp trình độ, không lo thiếu người.', feature: 'social', icon: Users, tint: 'bg-amber-50 text-amber-600' },
+  { title: 'Buổi chơi Social', description: 'Mua vé tham gia buổi giao lưu hợp trình độ, không lo thiếu người.', to: '/social', icon: Users, tint: 'bg-amber-50 text-amber-600' },
   { title: 'Giải đấu', description: 'Đăng ký đội, xem điều lệ giải đấu và danh sách các đội tham dự.', to: '/tournaments', icon: Trophy, tint: 'bg-emerald-50 text-emerald-600' },
   { title: 'Ưu đãi thành viên', description: 'Xem các chương trình khuyến mãi đang mở và đăng nhập để nhận voucher.', to: '/vouchers', icon: Crown, tint: 'bg-purple-50 text-purple-600' },
 ];
@@ -171,9 +168,7 @@ export default function HomePage() {
                 <span className={`grid h-12 w-12 place-items-center rounded-xl mb-4 ${s.tint}`}><s.icon size={22} /></span>
                 <h3 className="font-semibold mb-2">{s.title}</h3>
                 <p className="text-sm text-muted flex-1">{s.description}</p>
-                {s.feature
-                  ? <button type="button" onClick={() => s.feature && notifyComingSoon(s.feature)} className="mt-4 flex items-center gap-1 text-sm font-semibold text-primary text-left hover:gap-2 transition-all">Xem chi tiết <ArrowRight size={16} /></button>
-                  : s.to && <Link to={s.to} className="mt-4 flex items-center gap-1 text-sm font-semibold text-primary text-left hover:gap-2 transition-all">Xem chi tiết <ArrowRight size={16} /></Link>}
+                <Link to={s.to} className="mt-4 flex items-center gap-1 text-sm font-semibold text-primary text-left hover:gap-2 transition-all">Xem chi tiết <ArrowRight size={16} /></Link>
               </div>
             ))}
           </div>
@@ -191,8 +186,6 @@ export default function HomePage() {
             ))}
           </ol>
         </section>
-
-        <SystemStatus />
       </main>
 
       <PublicSiteFooter />

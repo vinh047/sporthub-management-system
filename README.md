@@ -46,26 +46,31 @@ cd sporthub-management-system
 
 ### Bước 2: Cấu hình Backend
 
-#### Tùy chọn A: Chạy SQL Server bằng Docker Compose
+Khi chạy .NET trên máy cá nhân, cấu hình nằm trong
+`backend/src/SportHub.API/appsettings.Development.json`. Mặc định dự án dùng
+SQL Server LocalDB, không cần Docker:
 
-Tạo file `.env` từ `.env.example`, sau đó khởi động SQL Server:
+```powershell
+sqllocaldb start MSSQLLocalDB
+```
+
+Kiểm tra `ConnectionStrings:DefaultConnection` và thay `Jwt:Secret` bằng một
+chuỗi ngẫu nhiên tối thiểu 32 ký tự. Chỉ cần điền `VNPay:TmnCode` và
+`VNPay:HashSecret` nếu thử thanh toán VNPay.
+
+**Docker Compose là tùy chọn riêng.** Chỉ khi chạy bằng Docker mới cần cung cấp
+`MSSQL_SA_PASSWORD` và `JWT_SECRET` qua biến môi trường hoặc file `.env`; API
+chạy trực tiếp bằng `dotnet run` không nạp file `.env`.
+
+Nếu chọn Docker Compose:
 
 ```bash
-copy .env.example .env
 docker compose up -d sqlserver
 docker compose ps
 ```
 
-Container sử dụng SQL Authentication với tài khoản `sa`, database `SportHubDb`
-được tạo khi chạy migration. Khi chạy API trên máy, đặt connection string cho
-PowerShell như sau:
-
-```powershell
-$env:ConnectionStrings__DefaultConnection = "Server=localhost,1433;Database=SportHubDb;User Id=sa;Password=SportHub_DevPassword_2026!;TrustServerCertificate=True;MultipleActiveResultSets=true"
-```
-
-Nếu đã đổi `MSSQL_SA_PASSWORD` trong `.env`, dùng đúng mật khẩu đó trong
-connection string. Sau đó tiếp tục chạy migration và backend ở các bước bên dưới.
+Compose dùng `MSSQL_SA_PASSWORD` để khởi động SQL Server và `JWT_SECRET` cho API
+trong container.
 
 Dừng SQL Server khi không dùng:
 
@@ -80,33 +85,7 @@ Volume `sporthub-sqlserver-data` được giữ lại khi dừng container. Ch�
 docker compose down -v
 ```
 
-**2.1. Cài đặt JWT Secret (BẮT BUỘC)**
-
-Mở file `backend/src/SportHub.API/appsettings.Development.json`.
-Nếu file chưa tồn tại, tạo mới với nội dung sau:
-
-```json
-{
-  "ConnectionStrings": {
-    "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=SportHubDb;Trusted_Connection=True;MultipleActiveResultSets=true"
-  },
-  "Jwt": {
-    "Secret": "DAY_LA_SECRET_KEY_CUA_BAN_THAY_BANG_CHUOI_DAI_HON_32_KY_TU",
-    "Issuer": "SportHub",
-    "Audience": "SportHubClient",
-    "ExpiryMinutes": "60"
-  },
-  "Serilog": {
-    "MinimumLevel": {
-      "Default": "Debug"
-    }
-  }
-}
-```
-
-> **⚠️ Lưu ý bảo mật:** File `appsettings.Development.json` đã có trong `.gitignore`. Mỗi thành viên tự tạo file này trên máy mình, **KHÔNG ĐƯỢC commit file này lên Git**.
-
-**2.2. Khởi tạo Database (Chỉ chạy lần đầu tiên)**
+**2.1. Khởi tạo Database (Chỉ chạy lần đầu tiên)**
 
 ```bash
 cd backend
@@ -121,7 +100,7 @@ dotnet ef database update --project src/SportHub.Infrastructure --startup-projec
 > Sau khi chạy, database `SportHubDb` sẽ được tạo tự động trên SQL Server đã cấu hình
 > (LocalDB hoặc Docker Compose).
 
-**2.3. Chạy Backend**
+**2.2. Chạy Backend**
 
 ```bash
 cd backend/src/SportHub.API

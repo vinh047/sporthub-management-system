@@ -1,7 +1,9 @@
 
 import { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useAuthStore } from './store/authStore';
 import { ProtectedRoute } from './utils/authGuard';
+import { homePathFor } from './utils/roleHome';
 
 // Public pages
 import LoginPage from './page/auth/LoginPage';
@@ -48,6 +50,16 @@ import PermissionLoader from './components/PermissionLoader';
 import ReceptionOrderModal from './components/ReceptionOrderModal';
 import SignalRListener from './components/SignalRListener';
 
+function HomeRoute() {
+    const { isAuthenticated, user } = useAuthStore();
+
+    if (isAuthenticated && user) {
+        return <Navigate to={homePathFor(user.role)} replace />;
+    }
+
+    return <HomePage />;
+}
+
 function App() {
     return (
         <BrowserRouter>
@@ -69,13 +81,15 @@ function App() {
 
     <Routes>
     {/* ================= PUBLIC ROUTES ================= */ }
-    < Route path = "/" element = {< HomePage />} />
+    < Route path = "/" element = {< HomeRoute />} />
         < Route path = "/facilities" element = {< PublicFacilitiesPage />} />
         < Route path = "/social" element = {< SocialSessionsPage />} />
             < Route path = "/social/:id" element = {< SocialSessionDetailPage />} />
                 < Route path = "/tournaments" element = {< TournamentHubPage />} />
                     < Route path = "/vouchers" element = {< VouchersPage />} />
-                        < Route path = "/login" element = {< LoginPage />} />
+                        < Route path = "/login" element = {< LoginPage audience="player" />} />
+                            < Route path = "/staff/login" element = {< LoginPage audience="staff" />} />
+                                < Route path = "/admin/login" element = {< LoginPage audience="staff" />} />
                             < Route path = "/register" element = {< RegisterPage />} />
 
 {/* ================= PLAYER ROUTES ================= */ }

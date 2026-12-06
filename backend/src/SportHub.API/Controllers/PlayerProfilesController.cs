@@ -83,18 +83,18 @@ public class PlayerProfilesController(
             );
         }
 
-        const long maxFileSize = 2 * 1024 * 1024;
+        const long maxFileSize = 5 * 1024 * 1024;
 
         if (file.Length > maxFileSize)
         {
             return BadRequest(
-                BaseResponse<PlayerProfileResponse>.Fail("Ảnh không được vượt quá 2 MB.")
+                BaseResponse<PlayerProfileResponse>.Fail("Ảnh không được vượt quá 5 MB.")
             );
         }
 
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
 
-        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp" };
+        var allowedExtensions = new[] { ".jpg", ".jpeg", ".jfif", ".png", ".webp" };
 
         if (!allowedExtensions.Contains(extension))
         {
