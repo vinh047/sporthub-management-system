@@ -1,6 +1,7 @@
 using SportHub.Application.DTOs.Pos;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
+using Microsoft.Extensions.Logging;
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
@@ -13,7 +14,9 @@ namespace SportHub.Application.Services;
 public class PosService(
     IUnitOfWork uow,
     IPricingService pricing,
-    ICourtStatusNotifier? courtStatusNotifier = null) : IPosService
+    ICourtStatusNotifier? courtStatusNotifier = null,
+    INotificationService? notificationService = null,
+    ILogger<PosService>? logger = null) : IPosService
 {
     public async Task<List<PosCustomerDto>> SearchCustomersAsync(string keyword)
     {
@@ -179,6 +182,26 @@ public class PosService(
                     request.PlayDate,
                     slotId,
                     "Confirmed");
+            }
+        }
+
+        if (booking.UserId is int userId && notificationService is not null)
+        {
+            try
+            {
+                var user = await uow.Users.GetByIdAsync(userId);
+                await notificationService.SendToUserAsync(
+                    userId,
+                    "BOOKING_CONFIRMED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = user?.FullName ?? "bạn",
+                        ["BookingId"] = booking.BookingCode
+                    });
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError(exception, "Could not create POS booking notification for booking {BookingId}.", booking.Id);
             }
         }
 

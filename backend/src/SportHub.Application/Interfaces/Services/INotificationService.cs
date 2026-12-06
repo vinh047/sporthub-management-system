@@ -7,7 +7,8 @@ public interface INotificationService
     Task SendToUserAsync(
         int userId,
         string templateCode,
-        Dictionary<string, string> placeholders);
+        Dictionary<string, string> placeholders,
+        CancellationToken cancellationToken = default);
 
     Task BroadcastCourtStatusAsync(int courtId, string status);
 

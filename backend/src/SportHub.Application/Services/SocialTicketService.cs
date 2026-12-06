@@ -1,4 +1,5 @@
 using System.Data;
+using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.Social;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -9,7 +10,11 @@ using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class SocialTicketService(IUnitOfWork uow, ISocialTicketRepository tickets) : ISocialTicketService
+public class SocialTicketService(
+    IUnitOfWork uow,
+    ISocialTicketRepository tickets,
+    INotificationService? notificationService = null,
+    ILogger<SocialTicketService>? logger = null) : ISocialTicketService
 {
     public async Task<IReadOnlyList<SocialPaymentMethodDto>> PaymentMethodsAsync() =>
         (await tickets.ListOnlineMethodsAsync()).Select(x => new SocialPaymentMethodDto(x.Id, x.MethodCode, x.MethodName)).ToList();
@@ -68,6 +73,8 @@ public class SocialTicketService(IUnitOfWork uow, ISocialTicketRepository ticket
                 await uow.SaveChangesAsync();
             }
             await uow.CommitTransactionAsync();
+            if (ticket.Status == "Confirmed")
+                await TryNotifyAsync(userId, "SOCIAL_TICKET_CONFIRMED", s.Title);
             return Map(ticket, s, payment, now);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
@@ -104,6 +111,7 @@ public class SocialTicketService(IUnitOfWork uow, ISocialTicketRepository ticket
             t.Status = "Cancelled";
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
+            await TryNotifyAsync(userId, "SOCIAL_TICKET_CANCELLED", t.Session.Title);
             return Map(t, t.Session, p, now);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
@@ -129,6 +137,7 @@ public class SocialTicketService(IUnitOfWork uow, ISocialTicketRepository ticket
             t.Status = "Confirmed"; t.PaidAmount = p.Amount;
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
+            await TryNotifyAsync(t.UserId, "SOCIAL_TICKET_CONFIRMED", t.Session.Title);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
     }
@@ -138,6 +147,28 @@ public class SocialTicketService(IUnitOfWork uow, ISocialTicketRepository ticket
         var t = await tickets.GetAsync(ticketId) ?? throw new NotFoundException("Vé Social", ticketId);
         if (t.UserId != userId) throw new NotFoundException("Vé Social", ticketId);
         return t;
+    }
+
+    private async Task TryNotifyAsync(int userId, string templateCode, string sessionTitle)
+    {
+        if (notificationService is null)
+            return;
+
+        try
+        {
+            await notificationService.SendToUserAsync(
+                userId,
+                templateCode,
+                new Dictionary<string, string> { ["SessionTitle"] = sessionTitle });
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(
+                exception,
+                "Could not create {TemplateCode} notification for user {UserId}.",
+                templateCode,
+                userId);
+        }
     }
 
     private static SocialCancellationQuoteDto Quote(SocialParticipant t, PaymentTransaction? p, DateTime now)

@@ -7,4 +7,5 @@ public interface IUserNotificationRepository : IRepository<UserNotification>
     Task<IEnumerable<UserNotification>> GetByUserIdAsync(int userId);
 
     Task<UserNotification?> GetByIdForUserAsync(int notificationId, int userId);
+    Task AddRangeAsync(IEnumerable<UserNotification> notifications, CancellationToken cancellationToken = default);
 }

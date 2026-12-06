@@ -106,6 +106,7 @@ app.UseFrontendCors();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AuditLogMiddleware>();
 
 app.UseStaticFiles();
 app.MapControllers();

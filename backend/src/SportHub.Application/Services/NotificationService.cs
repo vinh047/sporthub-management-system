@@ -2,17 +2,20 @@ using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Notifications;
 using SportHub.Application.DTOs.Notifications;
 using SportHub.Application.Interfaces.Repositories;
+using Microsoft.Extensions.Logging;
 namespace SportHub.Application.Services;
 
 public class NotificationService(
     IUnitOfWork uow,
-    INotificationPublisher publisher
+    INotificationPublisher publisher,
+    ILogger<NotificationService> logger
 ) : INotificationService
 {
     public async Task SendToUserAsync(
         int userId,
         string templateCode,
-        Dictionary<string, string> placeholders)
+        Dictionary<string, string> placeholders,
+        CancellationToken cancellationToken = default)
     {
         // 1. Tìm mẫu thông báo
         var template = await uow.NotificationTemplates
@@ -54,10 +57,21 @@ public class NotificationService(
         await uow.UserNotifications.AddAsync(notification);
 
         // 4. Lưu database trước
-        await uow.SaveChangesAsync();
+        await uow.SaveChangesAsync(cancellationToken);
 
         // 5. Gửi thông báo real-time qua SignalR
-        await publisher.SendToUserAsync(userId, title, content);
+        try
+        {
+            await publisher.SendToUserAsync(userId, title, content);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Notification {NotificationId} was saved for user {UserId}, but SignalR delivery failed.",
+                notification.Id,
+                userId);
+        }
     }
 
     public async Task BroadcastCourtStatusAsync(int courtId, string status)

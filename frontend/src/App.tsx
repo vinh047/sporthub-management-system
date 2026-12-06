@@ -31,9 +31,11 @@ import SocialTicketsPage from './page/user/SocialTicketsPage';
 // Admin and Staff layout
 import AdminLayout from './layouts/AdminLayout';
 import AdminHomePage from './page/admin/AdminHomePage';
+import AuditLogsPage from './page/admin/AuditLogsPage';
 import AdminTournamentsPage from './page/admin/AdminTournamentsPage';
 import FacilitiesPage from './page/admin/FacilitiesPage';
 import MaintenancePage from './page/admin/MaintenancePage';
+import NotificationTemplatesPage from './page/admin/NotificationTemplatesPage';
 import PlayerManagementPage from './page/admin/PlayerManagementPage';
 import PosPage from './page/admin/PosPage';
 import PricingPage from './page/admin/PricingPage';
@@ -43,6 +45,7 @@ import ReportsPage from './page/admin/ReportsPage';
 import SocialManagePage from './page/admin/SocialManagePage';
 import StaffHomePage from './page/admin/StaffHomePage';
 import StaffManagementPage from './page/admin/StaffManagementPage';
+import SystemSettingsPage from './page/admin/SystemSettingsPage';
 
 // Components
 import PermissionGuard from './components/PermissionGuard';
@@ -241,6 +244,9 @@ element = {< ReceptionOrderModal standalone />}
 <Route path="facilities" element = {< FacilitiesPage />} />
     < Route path = "pricing" element = {< PricingPage />} />
         < Route path = "promotions" element = {< PromotionsPage />} />
+            < Route path = "notifications" element = {< NotificationTemplatesPage />} />
+                < Route path = "settings" element = {< SystemSettingsPage />} />
+                    < Route path = "audit-logs" element = {< AuditLogsPage />} />
 
 {/* Staff and Player Management */ }
 <Route path="staff" element = {< StaffManagementPage />} />

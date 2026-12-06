@@ -28,6 +28,32 @@ public class UserRepository(SportHubDbContext context)
             .Take(8)
             .ToListAsync();
 
+    public async Task<List<User>> SearchActiveRecipientsAsync(
+        string keyword,
+        CancellationToken cancellationToken = default)
+        => await _dbSet
+            .AsNoTracking()
+            .Include(user => user.UserRole)
+            .ThenInclude(userRole => userRole!.Role)
+            .Where(user => user.IsActive &&
+                           (user.PhoneNumber.Contains(keyword) || user.FullName.Contains(keyword)))
+            .OrderBy(user => user.FullName)
+            .Take(10)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<int>> GetActiveUserIdsAsync(CancellationToken cancellationToken = default)
+        => _dbSet.AsNoTracking()
+            .Where(user => user.IsActive)
+            .Select(user => user.Id)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<User>> GetActiveUsersByIdsAsync(
+        IReadOnlyCollection<int> userIds,
+        CancellationToken cancellationToken = default)
+        => _dbSet.AsNoTracking()
+            .Where(user => user.IsActive && userIds.Contains(user.Id))
+            .ToListAsync(cancellationToken);
+
     private IQueryable<User> WithRoleAndProfiles() => _dbSet
         .Include(u => u.UserRole).ThenInclude(ur => ur!.Role)
         .Include(u => u.PlayerProfile)

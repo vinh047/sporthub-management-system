@@ -1,13 +1,12 @@
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Loyalty;
+using System.Globalization;
 
 namespace SportHub.Application.Services;
 
 public class LoyaltyService(IUnitOfWork uow) : ILoyaltyService
 {
-    private const decimal AmountPerPoint = 10_000m;
-
     private static string GetTier(int points)
     {
         return points switch
@@ -38,8 +37,17 @@ public class LoyaltyService(IUnitOfWork uow) : ILoyaltyService
         if (alreadyAwarded)
             return 0;
 
-        // 10.000 VNĐ = 1 điểm, làm tròn xuống
-        var points = (int)Math.Floor(paidAmount / AmountPerPoint);
+        var pointsPer100KSetting = await uow.SystemSettings.GetByKeyAsync("LOYALTY_POINTS_PER_100K");
+        if (pointsPer100KSetting is null ||
+            !int.TryParse(
+                pointsPer100KSetting.ParamValue,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var pointsPer100K) ||
+            pointsPer100K < 0)
+            throw new InvalidOperationException("System setting 'LOYALTY_POINTS_PER_100K' is missing or invalid.");
+
+        var points = (int)Math.Floor(paidAmount / 100_000m * pointsPer100K);
 
         if (points <= 0)
             return 0;

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.CheckIn;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -12,7 +13,9 @@ namespace SportHub.Application.Services;
 
 public class CheckInService(
     IUnitOfWork uow,
-    ICourtStatusNotifier? courtStatusNotifier = null) : ICheckInService
+    ICourtStatusNotifier? courtStatusNotifier = null,
+    INotificationService? notificationService = null,
+    ILogger<CheckInService>? logger = null) : ICheckInService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
@@ -237,7 +240,8 @@ public class CheckInService(
             StaffVerifierId = staffUserId
         });
 
-        if (booking.BookingStatus == BookingStatus.Held)
+        var bookingWasHeld = booking.BookingStatus == BookingStatus.Held;
+        if (bookingWasHeld)
         {
             booking.BookingStatus = BookingStatus.Confirmed;
             booking.HoldExpiresAt = null;
@@ -245,6 +249,24 @@ public class CheckInService(
 
         await uow.SaveChangesAsync();
         await NotifyBookingSlotsAsync(booking, "Confirmed");
+        if (bookingWasHeld && booking.UserId is int confirmedUserId && notificationService is not null)
+        {
+            try
+            {
+                await notificationService.SendToUserAsync(
+                    confirmedUserId,
+                    "BOOKING_CONFIRMED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = booking.User?.FullName ?? "bạn",
+                        ["BookingId"] = booking.BookingCode
+                    });
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError(exception, "Could not create confirmation notification for booking {BookingId}.", booking.Id);
+            }
+        }
 
         var updated = await uow.CheckIns.GetBookingForReceptionAsync(bookingId) ?? booking;
         return await MapToReceptionDetailAsync(updated);
@@ -387,6 +409,24 @@ public class CheckInService(
 
         await uow.SaveChangesAsync();
         await RefreshAndNotifySlotsAsync(booking);
+        if (booking.UserId is int cancelledUserId && notificationService is not null)
+        {
+            try
+            {
+                await notificationService.SendToUserAsync(
+                    cancelledUserId,
+                    "BOOKING_CANCELLED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = booking.User?.FullName ?? "bạn",
+                        ["BookingId"] = booking.BookingCode
+                    });
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError(exception, "Could not create cancellation notification for booking {BookingId}.", booking.Id);
+            }
+        }
 
         var updated = await uow.CheckIns.GetBookingForReceptionAsync(bookingId) ?? booking;
         return await MapToReceptionDetailAsync(updated);

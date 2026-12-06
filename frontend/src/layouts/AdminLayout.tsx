@@ -8,7 +8,10 @@ import {
     ChartColumn,
     LayoutDashboard,
     Megaphone,
+    Bell,
+    ScrollText,
     ScanLine,
+    Settings2,
     Store,
     Trophy,
     UserCog,
@@ -193,6 +196,26 @@ const staff: Record<Area, MenuGroup[]> = {
                     to: '/admin/players',
                     label: 'Người chơi',
                     icon: Users,
+                },
+            ],
+        },
+        {
+            title: 'Hệ thống',
+            items: [
+                {
+                    to: '/admin/notifications',
+                    label: 'Thông báo & CRM',
+                    icon: Bell,
+                },
+                {
+                    to: '/admin/settings',
+                    label: 'Cấu hình hệ thống',
+                    icon: Settings2,
+                },
+                {
+                    to: '/admin/audit-logs',
+                    label: 'Nhật ký thao tác',
+                    icon: ScrollText,
                 },
             ],
         },
