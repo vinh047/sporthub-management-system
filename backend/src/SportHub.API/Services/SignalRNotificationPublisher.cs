@@ -20,6 +20,24 @@ public class SignalRNotificationPublisher(
             });
     }
 
+    public async Task SendToUsersAsync(IEnumerable<int> userIds, string title, string content)
+    {
+        var connectionUserIds = userIds
+            .Distinct()
+            .Select(userId => userId.ToString())
+            .ToArray();
+        if (connectionUserIds.Length == 0)
+            return;
+
+        await notificationHub.Clients
+            .Users(connectionUserIds)
+            .SendAsync("ReceiveNotification", new
+            {
+                title,
+                content
+            });
+    }
+
     public async Task BroadcastCourtStatusAsync(int courtId, string status)
     {
         await courtStatusHub.Clients.All

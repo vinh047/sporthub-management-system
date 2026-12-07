@@ -1,4 +1,6 @@
 using System.Data;
+using System.Globalization;
+using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.Booking;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -12,7 +14,9 @@ namespace SportHub.Application.Services;
 public class BookingService(
     IUnitOfWork uow,
     IPricingService pricing,
-    ICourtStatusNotifier courtStatusNotifier) : IBookingService
+    ICourtStatusNotifier courtStatusNotifier,
+    INotificationService? notificationService = null,
+    ILogger<BookingService>? logger = null) : IBookingService
 {
     private static TimeZoneInfo BookingTimeZone =>
         TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
@@ -51,7 +55,8 @@ public class BookingService(
             SlotPrice = prices[slot.Id]
         }).ToList();
         var totalPrice = details.Sum(detail => detail.SlotPrice);
-        var holdExpiresAt = DateTime.UtcNow.AddMinutes(10);
+        var holdDurationMinutes = await GetRequiredSettingAsync("HOLD_DURATION_MINUTES");
+        var holdExpiresAt = DateTime.UtcNow.AddMinutes(holdDurationMinutes);
         var booking = new Booking
         {
             BookingCode = GenerateBookingCode(),
@@ -150,11 +155,16 @@ public class BookingService(
             if (timeUntilPlay <= TimeSpan.Zero)
                 throw new ConflictException("Không thể hủy đơn đã đến giờ chơi.");
 
+            var freeCancellationHours = await GetRequiredSettingAsync("CANCELLATION_FREE_HOURS");
+            var partialRefundHours = await GetRequiredSettingAsync("CANCELLATION_PENALTY_50PCT");
+            if (partialRefundHours >= freeCancellationHours)
+                throw new InvalidOperationException("Mốc hoàn 50% phải nhỏ hơn mốc hoàn 100% trong cấu hình hệ thống.");
+
             var refundPercent = wasConfirmed
                 ? timeUntilPlay.TotalHours switch
                 {
-                    >= 24 => 100m,
-                    >= 6 => 50m,
+                    var hours when hours >= freeCancellationHours => 100m,
+                    var hours when hours >= partialRefundHours => 50m,
                     _ => 0m
                 }
                 : 0m;
@@ -191,10 +201,40 @@ public class BookingService(
                 detail.TimeSlotId,
                 status);
         }
+
+        if (booking.UserId is int userId && notificationService is not null)
+        {
+            try
+            {
+                await notificationService.SendToUserAsync(
+                    userId,
+                    "BOOKING_CANCELLED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = booking.User?.FullName ?? "bạn",
+                        ["BookingId"] = booking.BookingCode
+                    });
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError(exception, "Could not create cancellation notification for booking {BookingId}.", booking.Id);
+            }
+        }
     }
 
     private static string GenerateBookingCode()
         => $"BK{Guid.NewGuid():N}"[..20];
+
+    private async Task<int> GetRequiredSettingAsync(string key)
+    {
+        var setting = await uow.SystemSettings.GetByKeyAsync(key);
+        if (setting is null ||
+            !int.TryParse(setting.ParamValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ||
+            value <= 0)
+            throw new InvalidOperationException($"System setting '{key}' is missing or invalid.");
+
+        return value;
+    }
 
     private static void ValidateHoldRequest(HoldSlotRequest request)
     {

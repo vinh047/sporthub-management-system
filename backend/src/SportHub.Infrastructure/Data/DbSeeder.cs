@@ -5,6 +5,7 @@ using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Facility;
 using SportHub.Domain.Entities.Loyalty;
+using SportHub.Domain.Entities.Notifications;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
 using SportHub.Domain.Entities.Social;
@@ -55,6 +56,7 @@ public static class DbSeeder
             await SeedPaymentMethodsAsync(db, logger);
             await SeedPromotionsAsync(db, logger);
             await SeedSystemSettingsAsync(db, logger);
+            await SeedNotificationTemplatesAsync(db, logger);
             await SeedSampleBookingsAsync(db, logger);
             await SeedRealtimeConflictFixturesAsync(db, logger);
             await SeedAdditionalBookingFixturesAsync(db, logger);
@@ -729,19 +731,15 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     // SYSTEM SETTINGS
     // ─────────────────────────────────────────────────────────────────────────
-    private static async Task SeedSystemSettingsAsync(SportHubDbContext db, ILogger logger)
+    public static async Task SeedSystemSettingsAsync(SportHubDbContext db, ILogger logger)
     {
-        if (await db.SystemSettings.AnyAsync()) return;
-
-        logger.LogInformation("Seeding system settings...");
-
         var settings = new List<SystemSetting>
         {
             new() { ParamKey = "HOLD_DURATION_MINUTES",      ParamValue = "10",    Description = "Thoi gian giu cho tam (phut) truoc khi tu huy" },
             new() { ParamKey = "MIN_REPUTATION_BOOKING",     ParamValue = "60",    Description = "Diem uy tin toi thieu de duoc dat san" },
             new() { ParamKey = "LOYALTY_POINTS_PER_100K",    ParamValue = "10",    Description = "Diem loyalty tich duoc cho moi 100.000d chi tieu" },
             new() { ParamKey = "CANCELLATION_FREE_HOURS",    ParamValue = "24",    Description = "So gio truoc gio choi duoc huy mien phi" },
-            new() { ParamKey = "CANCELLATION_PENALTY_50PCT", ParamValue = "4",     Description = "So gio truoc gio choi bi phat 50%" },
+            new() { ParamKey = "CANCELLATION_PENALTY_50PCT", ParamValue = "6",     Description = "So gio truoc gio choi bi phat 50%" },
             new() { ParamKey = "PEAK_HOURS_START",           ParamValue = "17:00", Description = "Gio bat dau khung cao diem (HH:mm)" },
             new() { ParamKey = "PEAK_HOURS_END",             ParamValue = "21:00", Description = "Gio ket thuc khung cao diem (HH:mm)" },
             new() { ParamKey = "MAX_BOOKING_DAYS_AHEAD",     ParamValue = "30",    Description = "So ngay toi da co the dat truoc" },
@@ -750,8 +748,105 @@ public static class DbSeeder
             new() { ParamKey = "REFRESH_TOKEN_EXPIRY_DAYS",  ParamValue = "7",     Description = "Thoi gian het han Refresh Token (ngay)" },
         };
 
-        await db.SystemSettings.AddRangeAsync(settings);
+        var existingSettings = await db.SystemSettings.ToDictionaryAsync(setting => setting.ParamKey);
+        var changed = false;
+        foreach (var setting in settings)
+        {
+            if (!existingSettings.TryGetValue(setting.ParamKey, out var existing))
+            {
+                db.SystemSettings.Add(setting);
+                changed = true;
+                continue;
+            }
+
+            if (setting.ParamKey == "CANCELLATION_PENALTY_50PCT" &&
+                existing.ParamValue == "4" &&
+                existing.UpdatedAt is null)
+            {
+                existing.ParamValue = setting.ParamValue;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            logger.LogInformation("Seeding or updating system settings...");
+            await db.SaveChangesAsync();
+        }
+    }
+
+    public static async Task SeedNotificationTemplatesAsync(SportHubDbContext db, ILogger logger)
+    {
+        var templates = new[]
+        {
+            new NotificationTemplate
+            {
+                TemplateCode = "WELCOME",
+                TitlePattern = "Chào mừng đến với SportHub!",
+                BodyPattern = "Xin chào {FullName}, chúc bạn có những trải nghiệm tuyệt vời tại SportHub."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "BOOKING_CONFIRMED",
+                TitlePattern = "Đặt sân thành công",
+                BodyPattern = "Xin chào {FullName}, đơn đặt sân #{BookingId} của bạn đã được xác nhận."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "BOOKING_CANCELLED",
+                TitlePattern = "Đơn đặt sân đã bị hủy",
+                BodyPattern = "Xin chào {FullName}, đơn đặt sân #{BookingId} của bạn đã bị hủy."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "PAYMENT_SUCCESS",
+                TitlePattern = "Thanh toán thành công",
+                BodyPattern = "Xin chào {FullName}, thanh toán #{PaymentId} của bạn đã hoàn tất."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "BIRTHDAY_VOUCHER",
+                TitlePattern = "Chúc mừng sinh nhật bạn!",
+                BodyPattern = "Xin chúc mừng sinh nhật {FullName}! SportHub tặng bạn voucher giảm {Discount}% nhân dịp sinh nhật. Mã ưu đãi: {PromoCode}."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "WINBACK_VOUCHER",
+                TitlePattern = "SportHub nhớ bạn!",
+                BodyPattern = "Đã lâu rồi bạn chưa ghé SportHub. Chúng tôi tặng bạn voucher giảm {Discount}% để chào đón bạn quay trở lại. Mã ưu đãi: {PromoCode}."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "ADMIN_ANNOUNCEMENT",
+                TitlePattern = "{Title}",
+                BodyPattern = "{Content}"
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "SOCIAL_TICKET_CONFIRMED",
+                TitlePattern = "Đăng ký Social thành công",
+                BodyPattern = "Bạn đã đăng ký thành công buổi chơi {SessionTitle}."
+            },
+            new NotificationTemplate
+            {
+                TemplateCode = "SOCIAL_TICKET_CANCELLED",
+                TitlePattern = "Vé Social đã được hủy",
+                BodyPattern = "Vé của bạn cho buổi chơi {SessionTitle} đã được hủy."
+            }
+        };
+        var existingCodes = (await db.NotificationTemplates
+            .Select(template => template.TemplateCode)
+            .ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missingTemplates = templates
+            .Where(template => !existingCodes.Contains(template.TemplateCode))
+            .ToList();
+
+        if (missingTemplates.Count == 0)
+            return;
+
+        await db.NotificationTemplates.AddRangeAsync(missingTemplates);
         await db.SaveChangesAsync();
+        logger.LogInformation("Seeded {Count} notification templates.", missingTemplates.Count);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

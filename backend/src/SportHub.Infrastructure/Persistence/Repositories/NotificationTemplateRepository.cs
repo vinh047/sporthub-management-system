@@ -7,8 +7,16 @@ namespace SportHub.Infrastructure.Persistence.Repositories;
 public class NotificationTemplateRepository(SportHubDbContext context)
     : Repository<NotificationTemplate>(context), INotificationTemplateRepository
 {
-    public async Task<NotificationTemplate?> GetByCodeAsync(string templateCode)
-    {
-        return await _dbSet.FirstOrDefaultAsync(x => x.TemplateCode == templateCode);
-    }
+    public Task<NotificationTemplate?> GetByCodeAsync(
+        string templateCode,
+        CancellationToken cancellationToken = default)
+        => _dbSet.FirstOrDefaultAsync(
+            template => template.TemplateCode == templateCode,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<NotificationTemplate>> GetOrderedAsync(
+        CancellationToken cancellationToken = default)
+        => await _dbSet.AsNoTracking()
+            .OrderBy(template => template.TemplateCode)
+            .ToListAsync(cancellationToken);
 }

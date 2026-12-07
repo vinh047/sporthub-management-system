@@ -18,7 +18,8 @@ public class PaymentService(
     IVnPayGateway vnPayGateway,
     ICourtStatusNotifier courtStatusNotifier,
     ILoyaltyService loyaltyService,
-    ILogger<PaymentService> logger) : IPaymentService
+    ILogger<PaymentService> logger,
+    INotificationService? notificationService = null) : IPaymentService
 {
     private static TimeZoneInfo BookingTimeZone =>
         TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
@@ -236,7 +237,13 @@ public class PaymentService(
         }
 
         if (notifyConfirmedSlots && booking is not null)
+        {
             await NotifyBookingSlotsAsync(booking, "Confirmed");
+            if (booking.UserId is int userId && notificationService is not null)
+            {
+                await TryNotifyBookingConfirmedAsync(booking, payment, userId, cancellationToken);
+            }
+        }
 
         if (refund is not null && payment is not null && booking is not null)
             await SubmitRefundAsync(booking, payment, refund, clientIp, cancellationToken);
@@ -247,6 +254,39 @@ public class PaymentService(
         {
             await uow.CommitTransactionAsync();
             return new VnPayIpnResponse(code, message);
+        }
+    }
+
+    private async Task TryNotifyBookingConfirmedAsync(
+        Booking booking,
+        PaymentTransaction payment,
+        int userId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await notificationService!.SendToUserAsync(
+                userId,
+                "BOOKING_CONFIRMED",
+                new Dictionary<string, string>
+                {
+                    ["FullName"] = booking.User?.FullName ?? "bạn",
+                    ["BookingId"] = booking.BookingCode
+                },
+                cancellationToken);
+            await notificationService.SendToUserAsync(
+                userId,
+                "PAYMENT_SUCCESS",
+                new Dictionary<string, string>
+                {
+                    ["FullName"] = booking.User?.FullName ?? "bạn",
+                    ["PaymentId"] = payment.Id.ToString(CultureInfo.InvariantCulture)
+                },
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not create confirmation notification for booking {BookingId}.", booking.Id);
         }
     }
 

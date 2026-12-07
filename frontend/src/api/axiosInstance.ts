@@ -26,7 +26,9 @@ axiosInstance.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthRequest) {
       useAuthStore.getState().logout();
       if (window.location.pathname !== '/vouchers') {
-        window.location.href = '/login';
+        const isStaffArea = window.location.pathname.startsWith('/staff')
+          || window.location.pathname.startsWith('/admin');
+        window.location.href = isStaffArea ? '/staff/login' : '/login';
       }
     }
     return Promise.reject(error);

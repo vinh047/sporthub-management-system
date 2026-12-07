@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { UserRound, Save, Camera, Trash2 } from 'lucide-react';
 import { authApi } from '../../api/authApi';
 import { avatarApi } from '../../api/avatarApi';
+import { getErrorMessage } from '../../api/errors';
 import { playerProfileApi } from '../../api/playerProfileApi';
 import { useAuthStore } from '../../store/authStore';
 
@@ -27,10 +28,13 @@ export default function ProfilePage() {
     const [fullName, setFullName] = useState(user?.fullName ?? '');
     const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber ?? '');
     const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? null);
+    const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState('');
     const [loading, setLoading] = useState(false);
     const [avatarLoading, setAvatarLoading] = useState(false);
+    const [dateOfBirth, setDateOfBirth] = useState('');
+    const [skillLevel, setSkillLevel] = useState('Beginner');
 
     useEffect(() => {
         const loadProfile = async () => {
@@ -38,6 +42,10 @@ export default function ProfilePage() {
                 const data = await playerProfileApi.getMyProfile();
                 setFullName(data.fullName ?? '');
                 setPhoneNumber(data.phoneNumber ?? '');
+                setDateOfBirth(data.dateOfBirth ?? '');
+                setSkillLevel(data.skillLevel ?? 'Beginner');
+                setAvatarUrl(data.avatarUrl ?? null);
+                updateUser({ avatarUrl: data.avatarUrl ?? null });
             } catch (error) {
                 toast.error(
                     error instanceof Error
@@ -49,6 +57,10 @@ export default function ProfilePage() {
 
         void loadProfile();
     }, []);
+
+    useEffect(() => {
+        setAvatarLoadFailed(false);
+    }, [avatarUrl, previewUrl]);
 
     useEffect(() => {
         return () => {
@@ -69,8 +81,8 @@ export default function ProfilePage() {
             return;
         }
 
-        if (file.size > 2 * 1024 * 1024) {
-            toast.error('Ảnh không được vượt quá 2MB.');
+        if (file.size > 5 * 1024 * 1024) {
+            toast.error('Ảnh không được vượt quá 5 MB.');
             event.target.value = '';
             return;
         }
@@ -117,11 +129,7 @@ export default function ProfilePage() {
 
             toast.success('Cập nhật ảnh đại diện thành công!');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể tải ảnh đại diện lên.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setAvatarLoading(false);
         }
@@ -151,11 +159,7 @@ export default function ProfilePage() {
 
             toast.success('Đã xóa ảnh đại diện.');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể xóa ảnh đại diện.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setAvatarLoading(false);
         }
@@ -169,40 +173,57 @@ export default function ProfilePage() {
             return;
         }
 
+        if (dateOfBirth && dateOfBirth > maxDate) {
+            toast.error('Ngày sinh không được lớn hơn ngày hiện tại.');
+            return;
+        }
+
         try {
             setLoading(true);
 
-            const response = await authApi.updateAccount({
+            // Cập nhật họ tên và số điện thoại
+            const accountResponse = await authApi.updateAccount({
                 fullName: fullName.trim(),
                 phoneNumber: phoneNumber.trim(),
             });
 
-            if (!response.success || !response.data) {
-                toast.error(response.message || 'Cập nhật thông tin thất bại.');
+            if (!accountResponse.success || !accountResponse.data) {
+                toast.error(
+                    accountResponse.message || 'Cập nhật thông tin thất bại.',
+                );
                 return;
             }
 
-            updateUser({
-                fullName: response.data.fullName,
-                phoneNumber: response.data.phoneNumber,
+            // Cập nhật ngày sinh và trình độ người chơi
+            await playerProfileApi.updateMyProfile({
+                skillLevel,
+                dateOfBirth: dateOfBirth || null,
             });
 
-            setFullName(response.data.fullName);
-            setPhoneNumber(response.data.phoneNumber);
+            updateUser({
+                fullName: accountResponse.data.fullName,
+                phoneNumber: accountResponse.data.phoneNumber,
+            });
+
+            setFullName(accountResponse.data.fullName);
+            setPhoneNumber(accountResponse.data.phoneNumber);
 
             toast.success('Cập nhật thông tin cá nhân thành công!');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể cập nhật thông tin.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setLoading(false);
         }
     };
 
     const displayedAvatar = previewUrl || getAvatarSrc(avatarUrl);
+
+    const today = new Date();
+    const maxDate = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, '0'),
+        String(today.getDate()).padStart(2, '0'),
+    ].join('-');
 
     return (
         <div className= "mx-auto max-w-3xl space-y-6" >
@@ -222,11 +243,12 @@ export default function ProfilePage() {
                                     <div className="flex flex-col gap-5 border-b border-gray-100 pb-6 sm:flex-row sm:items-center" >
                                         <div className="relative h-24 w-24 shrink-0" >
                                             {
-                                                displayedAvatar?(
+                                                displayedAvatar && !avatarLoadFailed ?(
                             <img
                                 src = { displayedAvatar }
                                 alt = "Ảnh đại diện"
                                 className = "h-24 w-24 rounded-full border border-gray-200 object-cover"
+                                onError={() => setAvatarLoadFailed(true)}
                                                         />
                         ): (
                                                         <div className = "flex h-24 w-24 items-center justify-center rounded-full bg-red-50 text-red-600">
@@ -246,7 +268,7 @@ title = "Chọn ảnh đại diện"
         < input
 id = "avatarFile"
 type = "file"
-accept = "image/*"
+accept = "image/jpeg,image/png,image/webp,.jfif"
 onChange = { handleChooseAvatar }
 className = "hidden"
     />
@@ -260,7 +282,7 @@ className = "hidden"
                 Ảnh đại diện tài khoản
                     </p>
                     < p className = "mt-2 text-xs text-gray-400" >
-                        Chọn ảnh JPG, PNG hoặc WEBP.Dung lượng tối đa 5MB.
+                        Chọn ảnh JPG/JPEG, PNG hoặc WEBP. Dung lượng tối đa 5 MB.
                         </p>
 
 {
@@ -334,6 +356,25 @@ maxLength = { 15}
 className = "w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
     />
     </div>
+
+    < div >
+    <label
+        htmlFor="dateOfBirth"
+className = "mb-2 block text-sm font-medium text-gray-700"
+    >
+    Ngày sinh
+        </label>
+
+        < input
+id = "dateOfBirth"
+type = "date"
+value = { dateOfBirth }
+max = { maxDate }
+onChange = {(event) => setDateOfBirth(event.target.value)}
+className = "w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+    />
+
+            </div>
 
     < div className = "flex justify-end border-t border-gray-100 pt-5" >
         <button

@@ -11,12 +11,25 @@ using SportHub.Infrastructure.Persistence.Seed;
 using SportHub.API.Services;
 using SportHub.Infrastructure.BackgroundJobs;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.FileProviders;
 
 var seedRequested = args.Any(argument =>
     string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase));
 
 var builder = WebApplication.CreateBuilder(args.Where(argument =>
     !string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase)).ToArray());
+
+var webRootPath = builder.Environment.WebRootPath;
+if (string.IsNullOrWhiteSpace(webRootPath))
+{
+    webRootPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+    builder.Environment.WebRootPath = webRootPath;
+}
+
+Directory.CreateDirectory(webRootPath);
+builder.Environment.WebRootFileProvider = new CompositeFileProvider(
+    builder.Environment.WebRootFileProvider,
+    new PhysicalFileProvider(webRootPath));
 
 // ── Serilog ──────────────────────────────────────────────────
 Log.Logger = new LoggerConfiguration()
@@ -32,9 +45,6 @@ builder.Host.UseSerilog();
 builder.Services.AddControllers();
 builder.Services.ConfigureApiBehavior();
 builder.Services.AddSwaggerDocumentation();
-    Console.WriteLine($"JWT Issuer: {builder.Configuration["Jwt:Issuer"]}");
-Console.WriteLine($"JWT Audience: {builder.Configuration["Jwt:Audience"]}");
-Console.WriteLine($"JWT Secret Length: {builder.Configuration["Jwt:Secret"]?.Length}");
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddFrontendCors(builder.Configuration);
 builder.Services.AddSignalR();
@@ -109,6 +119,7 @@ app.UseFrontendCors();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AuditLogMiddleware>();
 
 app.UseStaticFiles();
 app.MapControllers();

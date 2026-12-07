@@ -25,4 +25,7 @@ public interface IAuthService
         int userId,
         ChangePasswordRequest request
     );
+
+    Task RequestPasswordResetAsync(ForgotPasswordRequest request);
+    Task ResetPasswordAsync(ResetPasswordRequest request);
 }

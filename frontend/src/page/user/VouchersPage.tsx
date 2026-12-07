@@ -14,6 +14,7 @@ export default function VouchersPage() {
   const { isAuthenticated, user } = useAuthStore();
   const isPlayer = isAuthenticated && user?.role === 'PLAYER';
   const location = useLocation();
+  const isPlayerRoute = location.pathname.startsWith('/player/');
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [wallet, setWallet] = useState<UserVoucher[]>([]);
   const [bookingId, setBookingId] = useState('');
@@ -95,7 +96,7 @@ export default function VouchersPage() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-background text-text">
-      <PublicSiteHeader />
+      {!isPlayerRoute && <PublicSiteHeader />}
       <main className="max-w-6xl mx-auto w-full flex-1 px-4 py-8 md:py-12">
       <div className="space-y-6 animate-fade-in">
       <section>
@@ -222,7 +223,7 @@ className = "mt-4 flex items-center justify-center rounded-xl border border-red-
       </section>}
       </div>
       </main>
-      <PublicSiteFooter />
+      {!isPlayerRoute && <PublicSiteFooter />}
     </div>
   );
 }

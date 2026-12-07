@@ -418,6 +418,21 @@ value = { selectedPlayer.skillLevel }
     />
 
     <DetailCard
+        icon={ <CalendarDays size={ 18 } /> }
+    label = "Ngày sinh"
+    value = {
+        selectedPlayer.dateOfBirth
+            ? (() => {
+                const [year, month, day] =
+                    selectedPlayer.dateOfBirth.split('-');
+
+                return `${day}/${month}/${year}`;
+            })()
+            : 'Chưa cập nhật'
+    }
+    />
+
+    <DetailCard
                                 icon={ <CalendarDays size={ 18 } /> }
 label = "Số trận đã chơi"
 value = { selectedPlayer.totalMatchesPlayed }

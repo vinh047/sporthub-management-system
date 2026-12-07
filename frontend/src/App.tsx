@@ -1,7 +1,9 @@
 
 import { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useAuthStore } from './store/authStore';
 import { ProtectedRoute } from './utils/authGuard';
+import { homePathFor } from './utils/roleHome';
 
 // Public pages
 import LoginPage from './page/auth/LoginPage';
@@ -14,6 +16,7 @@ import TournamentHubPage, {
     LegacyMyTournamentsRedirect,
 } from './page/user/TournamentHubPage';
 import VouchersPage from './page/user/VouchersPage';
+import ForgotPasswordPage from './page/auth/ForgotPasswordPage';
 
 // Player layout and pages
 import PlayerLayout from './layouts/PlayerLayout';
@@ -29,9 +32,11 @@ import SocialTicketsPage from './page/user/SocialTicketsPage';
 // Admin and Staff layout
 import AdminLayout from './layouts/AdminLayout';
 import AdminHomePage from './page/admin/AdminHomePage';
+import AuditLogsPage from './page/admin/AuditLogsPage';
 import AdminTournamentsPage from './page/admin/AdminTournamentsPage';
 import FacilitiesPage from './page/admin/FacilitiesPage';
 import MaintenancePage from './page/admin/MaintenancePage';
+import NotificationTemplatesPage from './page/admin/NotificationTemplatesPage';
 import PlayerManagementPage from './page/admin/PlayerManagementPage';
 import PosPage from './page/admin/PosPage';
 import PricingPage from './page/admin/PricingPage';
@@ -41,12 +46,23 @@ import ReportsPage from './page/admin/ReportsPage';
 import SocialManagePage from './page/admin/SocialManagePage';
 import StaffHomePage from './page/admin/StaffHomePage';
 import StaffManagementPage from './page/admin/StaffManagementPage';
+import SystemSettingsPage from './page/admin/SystemSettingsPage';
 
 // Components
 import PermissionGuard from './components/PermissionGuard';
 import PermissionLoader from './components/PermissionLoader';
 import ReceptionOrderModal from './components/ReceptionOrderModal';
 import SignalRListener from './components/SignalRListener';
+
+function HomeRoute() {
+    const { isAuthenticated, user } = useAuthStore();
+
+    if (isAuthenticated && user) {
+        return <Navigate to={homePathFor(user.role)} replace />;
+    }
+
+    return <HomePage />;
+}
 
 function App() {
     return (
@@ -69,13 +85,16 @@ function App() {
 
     <Routes>
     {/* ================= PUBLIC ROUTES ================= */ }
-    < Route path = "/" element = {< HomePage />} />
+    < Route path = "/" element = {< HomeRoute />} />
         < Route path = "/facilities" element = {< PublicFacilitiesPage />} />
         < Route path = "/social" element = {< SocialSessionsPage />} />
             < Route path = "/social/:id" element = {< SocialSessionDetailPage />} />
                 < Route path = "/tournaments" element = {< TournamentHubPage />} />
                     < Route path = "/vouchers" element = {< VouchersPage />} />
-                        < Route path = "/login" element = {< LoginPage />} />
+                        < Route path = "/login" element = {< LoginPage audience="player" />} />
+                            < Route path = "/forgot-password" element = {< ForgotPasswordPage />} />
+                            < Route path = "/staff/login" element = {< LoginPage audience="staff" />} />
+                            < Route path = "/admin/login" element = {< LoginPage audience="staff" />} />
                             < Route path = "/register" element = {< RegisterPage />} />
 
 {/* ================= PLAYER ROUTES ================= */ }
@@ -227,6 +246,9 @@ element = {< ReceptionOrderModal standalone />}
 <Route path="facilities" element = {< FacilitiesPage />} />
     < Route path = "pricing" element = {< PricingPage />} />
         < Route path = "promotions" element = {< PromotionsPage />} />
+            < Route path = "notifications" element = {< NotificationTemplatesPage />} />
+                < Route path = "settings" element = {< SystemSettingsPage />} />
+                    < Route path = "audit-logs" element = {< AuditLogsPage />} />
 
 {/* Staff and Player Management */ }
 <Route path="staff" element = {< StaffManagementPage />} />

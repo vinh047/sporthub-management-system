@@ -12,6 +12,7 @@ public class UserNotificationRepository(SportHubDbContext context)
         return await _dbSet
             .Where(x => x.UserId == userId)
             .OrderByDescending(x => x.CreatedAt)
+            .Take(100)
             .ToListAsync();
     }
 
@@ -22,4 +23,9 @@ public class UserNotificationRepository(SportHubDbContext context)
         return await _dbSet.FirstOrDefaultAsync(
             x => x.Id == notificationId && x.UserId == userId);
     }
+
+    public Task AddRangeAsync(
+        IEnumerable<UserNotification> notifications,
+        CancellationToken cancellationToken = default)
+        => _dbSet.AddRangeAsync(notifications, cancellationToken);
 }

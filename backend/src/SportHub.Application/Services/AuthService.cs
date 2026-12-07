@@ -13,10 +13,17 @@ public class AuthService(
     IUnitOfWork uow,
     IJwtTokenProvider jwt,
     IPasswordHasher passwordHasher,
-    ILogger<AuthService> logger) : IAuthService
+    IOtpHasher otpHasher,
+    IPasswordResetOtpSender otpSender,
+    ILogger<AuthService> logger,
+    INotificationService? notificationService = null) : IAuthService
 {
     private const string PlayerRole = "PLAYER";
     private const string StaffRole = "STAFF";
+    private const int OtpExpiryMinutes = 5;
+    private const int ResendCooldownSeconds = 60;
+    private const int MaxOtpAttempts = 5;
+    private const int MaxOtpRequestsPerHour = 3;
 
     // Tài khoản Demo
     private static readonly Dictionary<string, (string FullName, string RoleCode, string[] Passwords)>
@@ -69,6 +76,11 @@ public class AuthService(
         if (password != confirmPassword)
             errors.Add("Mật khẩu xác nhận không khớp.");
 
+        if (request.DateOfBirth.HasValue && request.DateOfBirth.Value > DateOnly.FromDateTime(DateTime.Today))
+        {
+            errors.Add("Ngày sinh không được lớn hơn ngày hiện tại.");
+        }
+
         if (errors.Count > 0)
             throw new ValidationException(errors);
 
@@ -93,6 +105,7 @@ public class AuthService(
 
             PlayerProfile = new PlayerProfile
             {
+                DateOfBirth = request.DateOfBirth,
                 ReputationScore = 100,
                 NumericSkillRating = 2.00m,
                 SkillLevel = "Beginner",
@@ -105,6 +118,21 @@ public class AuthService(
 
         await uow.Users.AddAsync(user);
         await uow.SaveChangesAsync();
+
+        if (notificationService is not null)
+        {
+            try
+            {
+                await notificationService.SendToUserAsync(
+                    user.Id,
+                    "WELCOME",
+                    new Dictionary<string, string> { ["FullName"] = user.FullName });
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Could not create welcome notification for user {UserId}.", user.Id);
+            }
+        }
 
         logger.LogInformation(
             "User {Phone} registered successfully", phone);
@@ -162,22 +190,17 @@ public class AuthService(
             }
             else if (user is not null)
             {
-                // Không tự mở khóa tài khoản đã bị Admin khóa
+                // Chỉ bổ sung Role nếu tài khoản chưa có.
+                // Không đồng bộ hoặc ghi đè mật khẩu Demo.
                 if (user.UserRole is null && roleEntity is not null)
                 {
                     user.UserRole = new UserRole
                     {
                         Role = roleEntity
                     };
-                }
 
-                // Đồng bộ mật khẩu Demo
-                if (!passwordHasher.Verify(password, user.PasswordHash))
-                {
-                    user.PasswordHash = passwordHasher.Hash(password);
+                    await uow.SaveChangesAsync();
                 }
-
-                await uow.SaveChangesAsync();
             }
         }
 
@@ -364,6 +387,201 @@ public class AuthService(
 
         logger.LogInformation(
             "User {UserId} changed password successfully", userId);
+    }
+
+    // Yêu cầu OTP đặt lại mật khẩu
+    public async Task RequestPasswordResetAsync(
+        ForgotPasswordRequest request)
+    {
+        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+
+        if (phone.Length < 9 || phone.Length > 15 ||
+            !phone.All(char.IsDigit))
+        {
+            // Không tiết lộ thông tin tài khoản.
+            return;
+        }
+
+        // Chỉ tìm tài khoản có thật, không tạo tài khoản Demo.
+        var user = await uow.Users.GetForLoginAsync(phone);
+
+        if (user is null ||
+            !user.IsActive ||
+            user.PlayerProfile is null ||
+            user.UserRole?.Role?.RoleCode != PlayerRole)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+
+        var existingOtps =
+            await uow.PasswordResetOtps.GetActiveByUserIdAsync(user.Id);
+
+        // Giới hạn tối đa 3 yêu cầu trong 1 giờ.
+        var recentRequests = existingOtps.Count(x =>
+            x.CreatedAt >= now.AddHours(-1));
+
+        if (recentRequests >= MaxOtpRequestsPerHour)
+            return;
+
+        // Giới hạn thời gian gửi lại OTP.
+        var latestRequest = existingOtps
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefault();
+
+        if (latestRequest is not null &&
+            latestRequest.CreatedAt.AddSeconds(ResendCooldownSeconds) > now)
+        {
+            return;
+        }
+
+        // Thu hồi tất cả OTP cũ chưa sử dụng.
+        foreach (var oldOtp in existingOtps)
+        {
+            oldOtp.RevokedAt = now;
+            uow.PasswordResetOtps.Update(oldOtp);
+        }
+
+        var otp = otpHasher.GenerateOtp();
+
+        var resetOtp = new PasswordResetOtp
+        {
+            UserId = user.Id,
+            OtpHash = otpHasher.Hash(otp, user.Id),
+            ExpiresAt = now.AddMinutes(OtpExpiryMinutes),
+            FailedAttempts = 0
+        };
+
+        await uow.PasswordResetOtps.AddAsync(resetOtp);
+        await uow.SaveChangesAsync();
+
+        // Lưu OTP trước khi gửi SMS.
+        try
+        {
+            await otpSender.SendAsync(user.PhoneNumber, otp);
+        }
+        catch (Exception exception)
+        {
+            // Nếu gửi SMS thất bại, thu hồi OTP vừa tạo.
+            resetOtp.RevokedAt = DateTime.UtcNow;
+
+            uow.PasswordResetOtps.Update(resetOtp);
+            await uow.SaveChangesAsync();
+
+            logger.LogError(
+                exception,
+                "Could not send password reset OTP for user {UserId}.",
+                user.Id);
+
+            throw new InvalidOperationException(
+                "Không thể gửi mã xác minh. Vui lòng thử lại sau.");
+        }
+
+        logger.LogInformation(
+            "Password reset OTP requested for user {UserId}.",
+            user.Id);
+    }
+
+    // Xác minh OTP và đặt lại mật khẩu
+    public async Task ResetPasswordAsync(
+        ResetPasswordRequest request)
+    {
+        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var otp = request.Otp?.Trim() ?? string.Empty;
+        var newPassword = request.NewPassword ?? string.Empty;
+        var confirmPassword = request.ConfirmNewPassword ?? string.Empty;
+
+        var errors = new List<string>();
+
+        if (phone.Length < 9 || phone.Length > 15 ||
+            !phone.All(char.IsDigit))
+        {
+            errors.Add("Số điện thoại không hợp lệ.");
+        }
+
+        if (otp.Length != 6 || !otp.All(char.IsDigit))
+            errors.Add("Mã xác minh phải gồm 6 chữ số.");
+
+        if (newPassword.Length < 6)
+            errors.Add("Mật khẩu mới phải có ít nhất 6 ký tự.");
+
+        if (newPassword != confirmPassword)
+            errors.Add("Mật khẩu xác nhận không khớp.");
+
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
+
+        var user = await uow.Users.GetForLoginAsync(phone);
+
+        if (user is null ||
+            !user.IsActive ||
+            user.PlayerProfile is null ||
+            user.UserRole?.Role?.RoleCode != PlayerRole)
+        {
+            throw new UnauthorizedException(
+                "Mã xác minh không hợp lệ hoặc đã hết hạn.");
+        }
+
+        var resetOtp =
+            await uow.PasswordResetOtps.GetLatestActiveAsync(user.Id);
+
+        if (resetOtp is null)
+        {
+            throw new UnauthorizedException(
+                "Mã xác minh không hợp lệ hoặc đã hết hạn.");
+        }
+
+        // Kiểm tra OTP.
+        if (!otpHasher.Verify(otp, user.Id, resetOtp.OtpHash))
+        {
+            resetOtp.FailedAttempts++;
+
+            if (resetOtp.FailedAttempts >= MaxOtpAttempts)
+            {
+                resetOtp.RevokedAt = DateTime.UtcNow;
+            }
+
+            uow.PasswordResetOtps.Update(resetOtp);
+            await uow.SaveChangesAsync();
+
+            throw new UnauthorizedException(
+                "Mã xác minh không chính xác hoặc đã hết lượt thử.");
+        }
+
+        // Không cho phép đặt lại bằng mật khẩu hiện tại.
+        if (passwordHasher.Verify(newPassword, user.PasswordHash))
+        {
+            throw new ValidationException(
+                ["Mật khẩu mới phải khác mật khẩu hiện tại."]);
+        }
+
+        var now = DateTime.UtcNow;
+
+        // Cập nhật mật khẩu.
+        user.PasswordHash = passwordHasher.Hash(newPassword);
+
+        // Đánh dấu OTP đã sử dụng.
+        resetOtp.UsedAt = now;
+
+        uow.Users.Update(user);
+        uow.PasswordResetOtps.Update(resetOtp);
+
+        // Thu hồi các OTP khác còn tồn tại.
+        var otherOtps =
+            await uow.PasswordResetOtps.GetActiveByUserIdAsync(user.Id);
+
+        foreach (var otherOtp in otherOtps.Where(x => x.Id != resetOtp.Id))
+        {
+            otherOtp.RevokedAt = now;
+            uow.PasswordResetOtps.Update(otherOtp);
+        }
+
+        await uow.SaveChangesAsync();
+
+        logger.LogInformation(
+            "User {UserId} reset password successfully.",
+            user.Id);
     }
 
     // Xác định Role

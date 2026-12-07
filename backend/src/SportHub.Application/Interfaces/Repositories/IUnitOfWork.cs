@@ -23,6 +23,9 @@ public interface IUnitOfWork : IDisposable
     ILoyaltyHistoryRepository LoyaltyHistories { get; }
     IPermissionRepository Permissions { get; }
     IStaffPermissionOverrideRepository StaffPermissionOverrides { get; }
+    ISystemSettingRepository SystemSettings { get; }
+    ISystemAuditLogRepository SystemAuditLogs { get; }
+    IPasswordResetOtpRepository PasswordResetOtps { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
     Task CommitTransactionAsync();
