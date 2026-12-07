@@ -4,22 +4,13 @@ using Microsoft.AspNetCore.SignalR;
 namespace SportHub.API.Hubs;
 
 /// <summary>
-/// Hub gửi thông báo cá nhân đến từng user (JWT-authenticated).
-/// Frontend kết nối: new HubConnectionBuilder().withUrl("/hubs/notifications", { accessTokenFactory }).build()
+/// Hub gửi thông báo cá nhân (bắt buộc JWT). Máy chủ chỉ gửi qua Clients.User(userId) lấy từ claim
+/// NameIdentifier của token; client không có phương thức tự tham gia nhóm nên không nghe lén được
+/// thông báo của người khác.
+/// Frontend: new HubConnectionBuilder().withUrl("/hubs/notifications", { accessTokenFactory }).build()
+/// Sự kiện: "ReceiveNotification" { id, title, content, isRead, createdAt }.
 /// </summary>
 [Authorize]
 public class NotificationHub : Hub
 {
-    public override async Task OnConnectedAsync()
-    {
-        var userId = Context.UserIdentifier;
-        await base.OnConnectedAsync();
-        // TODO: Lưu ConnectionId vào UserDeviceTokens nếu cần
-    }
-
-    public override async Task OnDisconnectedAsync(Exception? exception)
-    {
-        await base.OnDisconnectedAsync(exception);
-        // TODO: Xóa ConnectionId khỏi UserDeviceTokens nếu cần
-    }
 }

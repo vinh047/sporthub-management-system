@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { homePathFor } from './roleHome';
@@ -14,11 +16,17 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { isAuthenticated, user } = useAuthStore();
   const location = useLocation();
+  const loginPath = location.pathname.startsWith('/staff') || location.pathname.startsWith('/admin')
+    ? '/staff/login'
+    : '/login';
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      toast('Vui lòng đăng nhập để sử dụng chức năng này.');
+    }
+  }, [isAuthenticated, location.pathname, location.search]);
 
   if (!isAuthenticated) {
-    const loginPath = location.pathname.startsWith('/staff') || location.pathname.startsWith('/admin')
-      ? '/staff/login'
-      : '/login';
     return <Navigate to={loginPath} state={{ from: location }} replace />;
   }
 

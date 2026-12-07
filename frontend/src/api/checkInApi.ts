@@ -105,7 +105,22 @@ export interface ReceptionBookingDetail {
   reputationDeltaApplied: number;
 }
 
-export type CheckInChannel = 'Phone' | 'QRCode' | 'Manual';
+export type CheckInChannel = 'Phone' | 'BookingCode' | 'QRCode' | 'Manual';
+
+/** Mức hoàn tiền khi huỷ tại quầy (nhân viên hoàn thủ công). */
+export type RefundPercent = 0 | 50 | 100;
+
+/**
+ * Suy ra kênh check-in từ từ khoá đã tra cứu: SĐT → Phone, mã đơn (VD: BK20241017001) → BookingCode,
+ * còn lại (tên khách, để trống) dùng kênh nhân viên đã chọn.
+ */
+export function channelForKeyword(keyword: string, fallback: CheckInChannel): CheckInChannel {
+  const value = keyword.trim();
+  if (!value) return fallback;
+  if (/^\+?[\d\s.-]{9,15}$/.test(value)) return 'Phone';
+  if (/^[A-Za-z]{2,}[A-Za-z0-9-]*\d$/.test(value)) return 'BookingCode';
+  return fallback;
+}
 
 export const checkInApi = {
   today: (facilityId: number) =>
@@ -174,10 +189,11 @@ export const checkInApi = {
       })
       .then((res) => res.data.data!),
 
-  cancelAtCounter: (bookingId: number, reason: string) =>
+  cancelAtCounter: (bookingId: number, reason: string, refundPercent?: RefundPercent) =>
     axiosInstance
       .post<ApiResponse<ReceptionBookingDetail>>(`/checkin/bookings/${bookingId}/cancel`, {
         reason,
+        ...(refundPercent != null ? { refundPercent } : {}),
       })
       .then((res) => res.data.data!),
 

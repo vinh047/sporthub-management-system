@@ -24,6 +24,9 @@ public class UserNotificationRepository(SportHubDbContext context)
             x => x.Id == notificationId && x.UserId == userId);
     }
 
+    public Task<List<UserNotification>> GetUnreadByUserIdAsync(int userId)
+        => _dbSet.Where(x => x.UserId == userId && !x.IsRead).ToListAsync();
+
     public Task AddRangeAsync(
         IEnumerable<UserNotification> notifications,
         CancellationToken cancellationToken = default)

@@ -1,5 +1,4 @@
 ﻿
-using System.Security.Claims;
 using System.IO;
 using System.Linq;
 using Microsoft.AspNetCore.Authorization;
@@ -20,7 +19,7 @@ public class PlayerProfilesController(
     [HttpGet("me")]
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>> GetMyProfile()
     {
-        var userId = GetCurrentUserId();
+        var userId = RequiredUserId;
 
         var result = await playerProfileService.GetByUserIdAsync(userId);
 
@@ -32,7 +31,7 @@ public class PlayerProfilesController(
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>> UpdateMyProfile(
         [FromBody] UpdatePlayerProfileRequest request)
     {
-        var userId = GetCurrentUserId();
+        var userId = RequiredUserId;
 
         var result = await playerProfileService.UpdateAsync(userId, request);
 
@@ -54,27 +53,12 @@ public class PlayerProfilesController(
         return Ok(BaseResponse<PlayerProfileResponse>.Ok(result));
     }
 
-    // Lấy UserId từ JWT Token
-    private int GetCurrentUserId()
-    {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (!int.TryParse(userId, out var parsedUserId))
-        {
-            throw new UnauthorizedAccessException(
-                "Không xác định được tài khoản đăng nhập."
-            );
-        }
-
-        return parsedUserId;
-    }
-
     // Upload ảnh đại diện
     [HttpPost("me/avatar")]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> UploadAvatar(IFormFile file)
     {
-        var userId = GetCurrentUserId();
+        var userId = RequiredUserId;
 
         if (file == null || file.Length == 0)
         {
@@ -139,7 +123,7 @@ public class PlayerProfilesController(
     [HttpDelete("me/avatar")]
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>> RemoveAvatar()
     {
-        var userId = GetCurrentUserId();
+        var userId = RequiredUserId;
 
         var result = await playerProfileService.RemoveAvatarAsync(userId);
 
@@ -163,10 +147,9 @@ public class PlayerProfilesController(
         return Ok(BaseResponse<IEnumerable<PlayerProfileResponse>>.Ok(result));
     }
 
-    // ADMIN hoặc STAFF có PLAYER.ACCESS khóa/mở khóa tài khoản
+    // Chỉ ADMIN khóa/mở khóa tài khoản người chơi (đặc tả: Quản lý người chơi thuộc quyền Admin)
     [HttpPut("{userId:int}/status")]
-    [Authorize(Roles = "ADMIN,STAFF")]
-    [RequirePermission("PLAYER")]
+    [Authorize(Roles = "ADMIN")]
     public async Task<ActionResult<BaseResponse<PlayerProfileResponse>>>
         UpdateStatus(
             int userId,

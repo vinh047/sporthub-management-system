@@ -9,6 +9,13 @@ namespace SportHub.API.Controllers;
 [Route("api/[controller]")]
 public class PricingController(IPricingService pricingService) : ApiControllerBase
 {
+    /// <summary>Khung giờ cấu hình trong hệ thống dùng để gắn các quy tắc giá.</summary>
+    [HttpGet("time-slots")]
+    [Authorize(Roles = "ADMIN")]
+    public async Task<ActionResult<BaseResponse<IReadOnlyList<TimeSlotResponse>>>> GetTimeSlots()
+        => Ok(BaseResponse<IReadOnlyList<TimeSlotResponse>>.Ok(
+            await pricingService.GetTimeSlotsAsync()));
+
     /// <summary>Trả về policy đã lưu chính xác cho cơ sở, bộ môn và ngày hiệu lực.</summary>
     [HttpGet("policies")]
     [Authorize(Roles = "ADMIN")]

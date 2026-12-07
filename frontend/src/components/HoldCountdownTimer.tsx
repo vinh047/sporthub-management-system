@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { utcMillis } from '../utils/dateTime';
 
 interface HoldCountdownTimerProps {
   expiresAt: string;
@@ -6,7 +7,7 @@ interface HoldCountdownTimerProps {
 }
 
 const getRemainingSeconds = (expiresAt: string) => {
-  const expiresAtMilliseconds = Date.parse(expiresAt);
+  const expiresAtMilliseconds = utcMillis(expiresAt);
   if (!Number.isFinite(expiresAtMilliseconds)) return null;
   return Math.max(0, Math.ceil((expiresAtMilliseconds - Date.now()) / 1000));
 };
@@ -22,7 +23,7 @@ export default function HoldCountdownTimer({ expiresAt, onExpire }: HoldCountdow
 
   useEffect(() => {
     expiredAtRef.current = null;
-    const expiresAtMilliseconds = Date.parse(expiresAt);
+    const expiresAtMilliseconds = utcMillis(expiresAt);
     if (!Number.isFinite(expiresAtMilliseconds)) return;
 
     const updateRemaining = () => {
@@ -50,7 +51,7 @@ export default function HoldCountdownTimer({ expiresAt, onExpire }: HoldCountdow
   const seconds = (secondsRemaining % 60).toString().padStart(2, '0');
 
   return (
-    <span className="font-mono text-lg font-bold tabular-nums" aria-live="polite">
+    <span role="timer" aria-label={`Còn ${minutes} phút ${seconds} giây`} className="font-mono text-lg font-bold tabular-nums">
       {minutes}:{seconds}
     </span>
   );

@@ -43,8 +43,7 @@ public record FacilityDetailResponse(
 public record CreateCourtRequest(
     int FacilityId,
     int SportId,
-    string CourtName,
-    string CourtType    // Indoor, Outdoor
+    string CourtName
 );
 
 public record CourtResponse(
@@ -53,7 +52,6 @@ public record CourtResponse(
     int SportId,
     string SportName,
     string CourtName,
-    string CourtType,
     bool IsActive
 );
 
@@ -77,12 +75,16 @@ public record SlotAvailability(
     string Status = "Available"
 );
 
+/// <param name="ConfirmAffectedBookings">
+/// Phải là true nếu khung giờ có đơn bị ảnh hưởng (xem trước qua <c>POST /api/court/maintenance/preview</c>).
+/// </param>
 public record LockCourtRequest(
     int CourtId,
     DateOnly MaintenanceDate,
     TimeOnly StartTime,
     TimeOnly EndTime,
-    string Reason
+    string Reason,
+    bool ConfirmAffectedBookings = false
 );
 
 // --- Pricing ---
@@ -99,6 +101,12 @@ public record PriceRuleDetailDto(
     int TimeSlotId,
     decimal HourlyRate,
     bool IsPeakHour
+);
+
+public record TimeSlotResponse(
+    int Id,
+    TimeOnly StartTime,
+    TimeOnly EndTime
 );
 
 /// <summary>Giá đã cấu hình cho một cơ sở, môn thể thao và ngày hiệu lực.</summary>

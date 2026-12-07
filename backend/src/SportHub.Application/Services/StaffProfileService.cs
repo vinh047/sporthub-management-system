@@ -1,4 +1,5 @@
-﻿using SportHub.Application.DTOs.Staff;
+﻿using SportHub.Application.Common;
+using SportHub.Application.DTOs.Staff;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
@@ -34,21 +35,17 @@ public class StaffProfileService(
         CreateStaffProfileRequest request)
     {
         var fullName = request.FullName?.Trim() ?? "";
-        var phone = request.PhoneNumber?.Trim() ?? "";
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
         var password = request.Password ?? "";
         var position = request.Position?.Trim() ?? "";
 
-        ValidateStaffData(fullName, phone, position);
-
-        if (password.Length < 6)
-            throw new ValidationException(
-                ["Mật khẩu phải có ít nhất 6 ký tự."]);
+        ValidateStaffData(fullName, phone, position, request.ManagedFacilityId, password, validatePassword: true);
 
         // Kiểm tra số điện thoại trùng
         var existingUser = await uow.Users.GetByPhoneNumberAsync(phone);
 
         if (existingUser != null)
-            throw new ConflictException(
+            throw new DomainException(
                 "Số điện thoại đã được đăng ký.");
 
         // Lấy Role STAFF
@@ -97,16 +94,16 @@ public class StaffProfileService(
             ?? throw new NotFoundException("Hồ sơ nhân viên", userId);
 
         var fullName = request.FullName?.Trim() ?? "";
-        var phone = request.PhoneNumber?.Trim() ?? "";
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
         var position = request.Position?.Trim() ?? "";
 
-        ValidateStaffData(fullName, phone, position);
+        ValidateStaffData(fullName, phone, position, request.ManagedFacilityId, null, validatePassword: false);
 
         // Kiểm tra số điện thoại có thuộc tài khoản khác không
         var existingUser = await uow.Users.GetByPhoneNumberAsync(phone);
 
         if (existingUser != null && existingUser.Id != userId)
-            throw new ConflictException(
+            throw new DomainException(
                 "Số điện thoại đã được tài khoản khác sử dụng.");
 
         await ValidateFacilityAsync(request.ManagedFacilityId);
@@ -142,19 +139,22 @@ public class StaffProfileService(
     private static void ValidateStaffData(
         string fullName,
         string phone,
-        string position)
+        string position,
+        int? managedFacilityId,
+        string? password,
+        bool validatePassword)
     {
         var errors = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(fullName))
-            errors.Add("Vui lòng nhập họ tên.");
+        InputRules.ValidateFullName(fullName, errors);
+        InputRules.ValidatePhone(phone, errors);
 
-        if (fullName.Length > 100)
-            errors.Add("Họ tên không được vượt quá 100 ký tự.");
+        if (validatePassword)
+            InputRules.ValidateNewPassword(password ?? string.Empty, errors);
 
-        if (phone.Length < 9 || phone.Length > 15 ||
-            !phone.All(char.IsDigit))
-            errors.Add("Số điện thoại không hợp lệ.");
+        // UC03: nhân viên phải được gán chi nhánh công tác.
+        if (managedFacilityId is null or <= 0)
+            errors.Add("Vui lòng chọn chi nhánh công tác cho nhân viên.");
 
         if (string.IsNullOrWhiteSpace(position))
             errors.Add("Vui lòng nhập chức vụ.");
@@ -177,6 +177,10 @@ public class StaffProfileService(
             if (facility == null)
                 throw new NotFoundException(
                     "Cơ sở", facilityId.Value);
+
+            if (!facility.IsActive)
+                throw new DomainException(
+                    "Cơ sở đang ngừng hoạt động, không thể phân công nhân viên.");
         }
     }
 

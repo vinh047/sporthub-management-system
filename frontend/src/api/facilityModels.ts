@@ -38,8 +38,13 @@ export interface Court {
   sportId: number;
   sportName: string;
   courtName: string;
-  courtType: string;
   isActive: boolean;
+}
+
+export interface ConfiguredTimeSlot {
+  id: number;
+  startTime: string;
+  endTime: string;
 }
 
 export interface SlotAvailability {
@@ -74,7 +79,6 @@ export interface CreateCourtRequest {
   facilityId: number;
   sportId: number;
   courtName: string;
-  courtType: 'Indoor' | 'Outdoor';
 }
 
 export interface CreateCourtsRequest {
@@ -82,7 +86,6 @@ export interface CreateCourtsRequest {
   sportId: number;
   namePrefix: string;
   count: number;
-  courtType: 'Indoor' | 'Outdoor';
 }
 
 export interface LockCourtRequest {
@@ -91,6 +94,31 @@ export interface LockCourtRequest {
   startTime: string;
   endTime: string;
   reason: string;
+  /** Bắt buộc true khi khung giờ có đơn bị ảnh hưởng (xem trước bằng preview). */
+  confirmAffectedBookings?: boolean;
+}
+
+export interface MaintenanceAffectedBooking {
+  bookingId: number;
+  bookingCode: string;
+  bookingStatus: string;
+  customerName: string;
+  customerPhone: string | null;
+  startTime: string;
+  endTime: string;
+  finalAmount: number;
+}
+
+export interface CourtMaintenance {
+  /** 0 khi chỉ là bản xem trước. */
+  id: number;
+  courtId: number;
+  courtName: string;
+  maintenanceDate: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
+  affectedBookings: MaintenanceAffectedBooking[];
 }
 
 export interface UpsertPricePolicyRequest {

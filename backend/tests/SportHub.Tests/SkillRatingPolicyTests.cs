@@ -25,7 +25,8 @@ public class SkillRatingPolicyTests
     }
     [Theory]
     [InlineData(1.0, "Beginner")]
-    [InlineData(2.0, "Intermediate")]
+    [InlineData(2.49, "Beginner")]
+    [InlineData(2.5, "Intermediate")]
     [InlineData(3.5, "Advanced")]
     [InlineData(4.5, "Pro")]
     public void LevelBoundaries(double value, string expected) =>

@@ -8,5 +8,4 @@ public record CreateCourtsRequest(
     int FacilityId,
     int SportId,
     string NamePrefix,
-    int Count,
-    string CourtType);
+    int Count);

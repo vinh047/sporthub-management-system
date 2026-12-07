@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SlotAvailability } from '../../api/bookingApi';
-import { checkInApi } from '../../api/checkInApi';
+import { channelForKeyword, checkInApi } from '../../api/checkInApi';
 import type { CheckInChannel, CheckInHistoryItem, CheckInItem } from '../../api/checkInApi';
 import { getErrorMessage } from '../../api/errors';
 import { facilityApi } from '../../api/facilityApi';
@@ -23,6 +23,18 @@ import type { CourtAvailability, Facility, Sport } from '../../api/facilityModel
 import { posApi } from '../../api/posApi';
 import type { PosCustomer } from '../../api/posApi';
 import CourtTimeGrid from '../../components/CourtTimeGrid';
+import { SlotStatusLegend } from './StaffSchedulePage';
+
+/** Nhãn ngắn cho khung giờ không chọn được (khớp trạng thái máy chủ). */
+const SLOT_BLOCKED_LABEL: Record<string, string> = {
+  Held: 'Đang giữ',
+  Confirmed: 'Đã đặt',
+  InUse: 'Đang sử dụng',
+  Social: 'Sự kiện',
+  Tournament: 'Giải đấu',
+  Maintenance: 'Bảo trì',
+  Closed: 'Ngoài giờ',
+};
 import ReceptionOrderModal from '../../components/ReceptionOrderModal';
 import { Badge, Button, Input, Select } from '../../components/ui';
 import { useCourtStatus } from '../../hooks/useSignalR';
@@ -272,6 +284,7 @@ export default function PosPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     if (!validatePosForm() || !courtId) {
       toast.error('Vui lòng kiểm tra lại thông tin đơn bán sân POS.');
       return;
@@ -324,13 +337,20 @@ export default function PosPage() {
     }
   };
 
+  const [checkingInId, setCheckingInId] = useState<number | null>(null);
+
   const handleQuickCheckIn = async (row: CheckInItem) => {
+    // Chặn bấm check-in 2 lần khi yêu cầu trước chưa xong
+    if (checkingInId !== null) return;
+    setCheckingInId(row.bookingDetailId);
     try {
-      await posApi.checkIn(row.bookingDetailId, checkInKeyword ? 'Phone' : checkInChannel);
+      await posApi.checkIn(row.bookingDetailId, channelForKeyword(checkInKeyword, checkInChannel));
       toast.success(`Đã check-in ${row.customerName} – ${row.courtName}`);
       await loadCheckInData();
     } catch (err) {
       toast.error(getErrorMessage(err));
+    } finally {
+      setCheckingInId(null);
     }
   };
 
@@ -351,12 +371,12 @@ export default function PosPage() {
   return (
     <div className="space-y-6">
       {/* Header tương tự /player/tournaments */}
-      <header className="flex flex-wrap items-center justify-between gap-6 rounded-card border border-border bg-surface-raised p-5 sm:p-8">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-surface-raised p-4 sm:gap-6 sm:p-8">
         <div className="max-w-2xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary">
-            <Store size={16} aria-hidden="true" /> SportHub POS & Reception
+            <Store size={16} aria-hidden="true" /> SportHub POS & Lễ tân
           </p>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-3xl">
             Bán sân tại quầy & Check-in trong ngày
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -439,11 +459,12 @@ export default function PosPage() {
       </section>
 
       {viewMode === 'matrix' && (
-        <section className="space-y-3 rounded-card border border-border bg-surface-raised p-5">
+        <section className="space-y-3 rounded-card border border-border bg-surface-raised p-4 sm:p-5">
           <div>
-            <h2 className="text-lg font-bold text-foreground">Sơ đồ ma trận lịch sân Real-time</h2>
+            <h2 className="text-lg font-bold text-foreground">Sơ đồ lịch sân theo thời gian thực</h2>
             <p className="text-xs text-muted">Bấm hoặc kéo chọn các ô trống để điền vào phiếu bán sân bên dưới.</p>
           </div>
+          <SlotStatusLegend />
           <CourtTimeGrid
             courts={courtOptions}
             selectedCourtId={courtId}
@@ -459,7 +480,7 @@ export default function PosPage() {
         {/* Cột trái: Bán sân tại quầy */}
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-card border border-border bg-surface-raised p-5 xl:col-span-6"
+          className="space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
@@ -504,14 +525,14 @@ export default function PosPage() {
               {selectedSlots.map((slot) => {
                 const selected = slotIds.includes(slot.timeSlotId);
                 const past = isSlotInPast(slot);
-                const canPick = slot.isAvailable && !past;
+                const canPick = slot.isAvailable && (slot.status ?? 'Available') === 'Available' && !past;
                 return (
                   <button
                     key={slot.timeSlotId}
                     type="button"
                     disabled={!canPick || loadingAvailability}
                     onClick={() => toggleSlot(slot.timeSlotId)}
-                    className={`flex items-center justify-between gap-2 rounded-control border px-3 py-2 text-left text-xs transition-colors ${
+                    className={`flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left text-xs transition-colors ${
                       selected
                         ? 'border-primary bg-primary text-white font-semibold'
                         : canPick
@@ -520,7 +541,7 @@ export default function PosPage() {
                     }`}
                   >
                     <span>{slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)}</span>
-                    <span>{canPick ? `${slot.price.toLocaleString('vi-VN')}đ` : 'Kín'}</span>
+                    <span>{canPick ? `${slot.price.toLocaleString('vi-VN')}đ` : past ? 'Đã qua' : (SLOT_BLOCKED_LABEL[slot.status] ?? 'Kín')}</span>
                   </button>
                 );
               })}
@@ -638,7 +659,7 @@ export default function PosPage() {
         </form>
 
         {/* Cột phải: Danh sách Check-in trong ngày */}
-        <section className="space-y-4 rounded-card border border-border bg-surface-raised p-5 xl:col-span-6">
+        <section className="space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6">
           <nav className="grid grid-cols-2 gap-2 rounded-card border border-border bg-surface p-1.5">
             {[
               {
@@ -658,7 +679,7 @@ export default function PosPage() {
                 key={label}
                 type="button"
                 onClick={onClick}
-                className={`flex items-center gap-2 rounded-control border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`flex min-h-10 items-center gap-2 rounded-control border px-3 py-2 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-primary/20 bg-surface-raised text-primary shadow-design-sm'
                     : 'border-transparent text-muted hover:bg-surface-raised'
@@ -685,6 +706,7 @@ export default function PosPage() {
             >
               <option value="Manual">Tại quầy (Manual)</option>
               <option value="Phone">Theo SĐT (Phone)</option>
+              <option value="BookingCode">Theo mã đơn (BookingCode)</option>
               <option value="QRCode">Mã QR (QRCode)</option>
             </Select>
             <Button type="submit">
@@ -703,7 +725,7 @@ export default function PosPage() {
           </form>
 
           {activeTab === 'today' && (
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
               {[
                 { key: 'all', label: `Tất cả (${todayCheckIns.length})` },
                 { key: 'pending', label: `Chờ Check-in (${stats.waitingCount})` },
@@ -713,7 +735,7 @@ export default function PosPage() {
                   key={item.key}
                   type="button"
                   onClick={() => setStatusFilter(item.key as typeof statusFilter)}
-                  className={`rounded-control border px-3 py-1.5 font-semibold transition-colors ${
+                  className={`min-h-10 rounded-control border px-3 py-1.5 font-semibold transition-colors ${
                     statusFilter === item.key
                       ? 'border-primary/20 bg-surface text-primary'
                       : 'border-border bg-surface-raised text-muted hover:text-foreground'
@@ -726,8 +748,8 @@ export default function PosPage() {
           )}
 
           {activeTab === 'today' ? (
-            <div className="max-h-[440px] overflow-y-auto rounded-control border border-border">
-              <table className="w-full text-xs">
+            <div className="max-h-[440px] overflow-auto overscroll-contain rounded-control border border-border">
+              <table className="w-full min-w-[520px] text-xs">
                 <thead className="sticky top-0 bg-surface text-left uppercase text-muted">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Giờ / Sân</th>
@@ -757,7 +779,7 @@ export default function PosPage() {
                           </span>
                           <span className="block text-foreground">{row.courtName}</span>
                         </td>
-                        <td className="px-3 py-2.5 font-mono font-semibold text-foreground underline decoration-dotted">
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-foreground underline decoration-dotted">
                           {row.bookingCode}
                         </td>
                         <td className="px-3 py-2.5">
@@ -776,7 +798,7 @@ export default function PosPage() {
                               {row.bookingStatus === 'Completed' ? 'Đã Check-out' : 'Check-out'}
                             </Button>
                           ) : (
-                            <Button size="sm" onClick={() => void handleQuickCheckIn(row)}>
+                            <Button size="sm" loading={checkingInId === row.bookingDetailId} disabled={checkingInId !== null} onClick={() => void handleQuickCheckIn(row)}>
                               <LogIn size={12} /> Check-in
                             </Button>
                           )}
@@ -787,8 +809,8 @@ export default function PosPage() {
               </table>
             </div>
           ) : (
-            <div className="max-h-[440px] overflow-y-auto rounded-control border border-border">
-              <table className="w-full text-xs">
+            <div className="max-h-[440px] overflow-auto overscroll-contain rounded-control border border-border">
+              <table className="w-full min-w-[520px] text-xs">
                 <thead className="sticky top-0 bg-surface text-left uppercase text-muted">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Lúc vào</th>

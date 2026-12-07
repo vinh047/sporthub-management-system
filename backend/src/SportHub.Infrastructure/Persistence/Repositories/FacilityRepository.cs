@@ -38,7 +38,7 @@ public class FacilityRepository(SportHubDbContext context)
         if (slots.Count == 0)
         {
             var peakStart = new TimeOnly(17, 0);
-            var peakEnd = new TimeOnly(21, 0);
+            var peakEnd = new TimeOnly(22, 0);
 
             for (int h = 6; h < 23; h++)
             {
@@ -117,6 +117,23 @@ public class FacilityRepository(SportHubDbContext context)
 
     public Task AddMaintenanceAsync(CourtMaintenance maintenance)
         => _context.CourtMaintenances.AddAsync(maintenance).AsTask();
+
+    public Task<CourtMaintenance?> GetMaintenanceByIdAsync(int maintenanceId)
+        => _context.CourtMaintenances
+            .Include(m => m.Court)
+            .FirstOrDefaultAsync(m => m.Id == maintenanceId);
+
+    public async Task<IReadOnlyList<CourtMaintenance>> GetMaintenancesAsync(int courtId, DateOnly fromDate)
+        => await _context.CourtMaintenances
+            .AsNoTracking()
+            .Include(m => m.Court)
+            .Where(m => m.CourtId == courtId && m.MaintenanceDate >= fromDate)
+            .OrderBy(m => m.MaintenanceDate)
+            .ThenBy(m => m.StartTime)
+            .ToListAsync();
+
+    public void RemoveMaintenance(CourtMaintenance maintenance)
+        => _context.CourtMaintenances.Remove(maintenance);
 
     public Task AddPricePolicyAsync(PricePolicy policy)
         => _context.PricePolicies.AddAsync(policy).AsTask();

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SportHub.Application.DTOs.Payment;
+using SportHub.Application.Exceptions;
 using SportHub.Application.Interfaces.Services;
 
 namespace SportHub.Infrastructure.Payments;
@@ -167,7 +168,8 @@ public sealed class VnPayGateway(HttpClient httpClient, IOptions<VnPayOptions> o
         if (string.IsNullOrWhiteSpace(_options.TmnCode) ||
             string.IsNullOrWhiteSpace(_options.HashSecret) ||
             string.IsNullOrWhiteSpace(_options.PaymentUrl))
-            throw new InvalidOperationException("VNPay chưa được cấu hình đầy đủ. Hãy thiết lập VNPay:TmnCode, VNPay:HashSecret và VNPay:PaymentUrl bằng biến môi trường hoặc User Secrets.");
+            throw new PaymentGatewayUnavailableException(
+                "Thanh toán VNPay chưa sẵn sàng. Hãy cấu hình VNPay:TmnCode, VNPay:HashSecret và VNPay:PaymentUrl.");
     }
 
     private void EnsurePublicIpnUrl()
@@ -177,7 +179,8 @@ public sealed class VnPayGateway(HttpClient httpClient, IOptions<VnPayOptions> o
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
             host.Contains("YOUR-", StringComparison.OrdinalIgnoreCase) ||
             !host.Contains('.', StringComparison.Ordinal))
-            throw new InvalidOperationException("VNPay:IpnUrl phải là URL HTTPS công khai mà VNPay có thể truy cập.");
+            throw new PaymentGatewayUnavailableException(
+                "VNPay:IpnUrl phải là URL HTTPS công khai để máy chủ VNPay gọi được.");
 
     }
 
@@ -185,7 +188,8 @@ public sealed class VnPayGateway(HttpClient httpClient, IOptions<VnPayOptions> o
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException($"Cấu hình VNPay:{settingName} phải là URL HTTPS tuyệt đối hợp lệ.");
+            throw new PaymentGatewayUnavailableException(
+                $"Cấu hình VNPay:{settingName} phải là URL HTTPS tuyệt đối hợp lệ.");
     }
 
     private static string NormalizeIpAddress(string ipAddress)

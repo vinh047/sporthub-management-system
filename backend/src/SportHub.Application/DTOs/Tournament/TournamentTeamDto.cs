@@ -7,5 +7,7 @@ public record TournamentTeamDto(
     int? SeedNumber,
     string Status,
     DateTime RegistrationDate,
-    List<TournamentAthleteDto> Athletes
+    List<TournamentAthleteDto> Athletes,
+    decimal DiscountAmount = 0,
+    int? UserVoucherId = null
 );

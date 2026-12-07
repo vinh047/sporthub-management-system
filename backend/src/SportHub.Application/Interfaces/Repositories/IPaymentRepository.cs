@@ -6,6 +6,7 @@ public interface IPaymentRepository : IRepository<PaymentTransaction>
 {
     Task<PaymentTransaction?> GetLatestPaymentForTournamentTeamAsync(int teamId);
     Task<PaymentMethod?> GetMethodByCodeAsync(string methodCode);
+    Task<PaymentMethod?> GetActiveMethodByIdAsync(int paymentMethodId);
     Task<PaymentTransaction?> GetByReferenceCodeAsync(string referenceCode);
     Task<PaymentTransaction?> GetLatestPaymentForBookingAsync(int bookingId);
     Task<PaymentTransaction?> GetRefundForPaymentAsync(int paymentTransactionId);

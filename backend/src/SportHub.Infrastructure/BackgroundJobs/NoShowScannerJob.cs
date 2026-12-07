@@ -6,31 +6,36 @@ using SportHub.Application.Interfaces.Services;
 namespace SportHub.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// Quét Social Participants mỗi phút; logic Booking vẫn thuộc TV1.
+/// Chạy mỗi phút: đánh vắng vé Social và đơn đặt sân Confirmed quá giờ bắt đầu 30 phút chưa check-in
+/// (UC12: NoShow, −20 uy tín, uy tín &lt; 40 thì khóa tài khoản).
 /// </summary>
 public class NoShowScannerJob(IServiceProvider services, ILogger<NoShowScannerJob> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("👁️ NoShowScannerJob started");
+        logger.LogInformation("NoShowScannerJob started");
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                using var scope = services.CreateScope();
-                var attendance = scope.ServiceProvider.GetRequiredService<ISocialAttendanceService>();
-                var count = await attendance.ScanNoShowsAsync(stoppingToken);
-                if (count > 0) logger.LogInformation("Social NoShow: {Count} tickets processed", count);
+                using (var scope = services.CreateScope())
+                {
+                    var attendance = scope.ServiceProvider.GetRequiredService<ISocialAttendanceService>();
+                    var socialCount = await attendance.ScanNoShowsAsync(stoppingToken);
+                    if (socialCount > 0)
+                        logger.LogInformation("Social NoShow: {Count} tickets processed", socialCount);
+                }
 
-                // TODO (Tuần 6):
-                // 1. Query BookingDetails WHERE PlayDate+StartTime < UtcNow - 30min
-                //    AND Booking.Status = Confirmed
-                // 2. For each detail: find members NOT in CheckInLogs
-                // 3. Mark MemberStatus = NoShow
-                // 4. ReputationService.AddDelta(userId, -20, "Vắng mặt không check-in")
-                // 5. If ReputationScore < 50: lock user
+                // Scope riêng để lỗi ở phần Social không chặn phần đặt sân và ngược lại.
+                using (var scope = services.CreateScope())
+                {
+                    var bookingNoShows = scope.ServiceProvider.GetRequiredService<IBookingNoShowService>();
+                    var bookingCount = await bookingNoShows.ScanAsync(stoppingToken);
+                    if (bookingCount > 0)
+                        logger.LogInformation("Booking NoShow: {Count} bookings processed", bookingCount);
+                }
 
                 await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
             }

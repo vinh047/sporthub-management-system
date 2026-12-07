@@ -78,7 +78,21 @@
   padding: 0;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  /* Không cho trang tràn ngang; dùng clip để vẫn giữ position: sticky */
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
 body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-wrap: break-word;
   font-family: var(--font-family);
   background-color: var(--bg-primary);
   color: var(--text-primary);
@@ -102,6 +116,77 @@ input,
 select,
 textarea {
   font: inherit;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+button,
+[role='button'],
+a,
+label,
+select,
+summary {
+  touch-action: manipulation;
+}
+
+/* Safari iOS: input date/time không tự co, chữ lệch dòng và có kiểu mặc định của hệ thống */
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'],
+input[type='month'] {
+  min-width: 0;
+  min-height: 2.5rem;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: inherit;
+}
+
+input[type='date']::-webkit-date-and-time-value,
+input[type='time']::-webkit-date-and-time-value,
+input[type='datetime-local']::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.5em;
+}
+
+input[type='date']::-webkit-calendar-picker-indicator,
+input[type='time']::-webkit-calendar-picker-indicator,
+input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+/* Hộp thoại không vượt quá chiều cao màn hình (dvh có fallback vh cho trình duyệt cũ) */
+.dialog-fit {
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+}
+
+/* Khoá cuộn nền khi đang mở hộp thoại */
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* Vùng cuộn ngang (bảng, lưới lịch, sơ đồ nhánh) */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 :where(button, input, select, textarea, a):focus-visible {
@@ -209,6 +294,10 @@ textarea {
     width: 360px;
     max-width: calc(100vw - 24px);
     max-height: 480px;
+    max-height: min(480px, calc(100vh - 90px));
+    max-height: min(480px, calc(100dvh - 90px));
+    display: flex;
+    flex-direction: column;
     background: var(--bg-secondary);
     border: 1px solid var(--border-light);
     border-radius: 14px;
@@ -218,6 +307,7 @@ textarea {
 }
 
 .notification-header {
+    flex-shrink: 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -229,6 +319,16 @@ textarea {
         margin: 0 0 4px;
         font-size: 16px;
         font-weight: 700;
+    }
+
+    .notification-header .notification-read-all {
+        width: auto;
+        margin-left: auto;
+        padding: 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--primary, #b91c1c);
+        white-space: nowrap;
     }
 
     .notification-header span {
@@ -244,11 +344,20 @@ textarea {
         display: flex;
         align-items: center;
         justify-content: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+    }
+
+    .notification-header button:hover {
+        background: var(--bg-primary);
     }
 
 .notification-list {
-    max-height: 390px;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .notification-empty {
@@ -289,6 +398,7 @@ textarea {
 
     .notification-item-content strong {
         display: block;
+        overflow-wrap: anywhere;
         font-size: 13px;
         margin-bottom: 5px;
         color: var(--text-primary);
@@ -321,6 +431,8 @@ textarea {
         position: fixed;
         top: 70px;
         right: 12px;
+        max-height: calc(100vh - 82px);
+        max-height: calc(100dvh - 82px);
         left: 12px;
         width: auto;
         max-width: none;

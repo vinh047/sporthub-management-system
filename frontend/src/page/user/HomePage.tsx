@@ -8,18 +8,17 @@ import { facilityApi } from '../../api/facilityApi';
 import type { CourtAvailability, Facility, Sport } from '../../api/facilityModels';
 import { getErrorMessage } from '../../api/errors';
 import toast from 'react-hot-toast';
-
-const TODAY = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
+import { todayIso, validateNotPast } from '../../utils/validation';
 
 const STATS = [
   { value: '4', label: 'Môn thể thao' },
   { value: '10′', label: 'Giữ chỗ khi đặt online' },
   { value: '24/7', label: 'Đặt sân online' },
-  { value: 'Live', label: 'Lịch sân thời gian thực' },
+  { value: 'Trực tiếp', label: 'Lịch sân thời gian thực' },
 ];
 
 const SERVICES: { title: string; description: string; to: string; icon: LucideIcon; tint: string }[] = [
-  { title: 'Đặt sân online', description: 'Xem lịch trống theo thời gian thực, giữ chỗ 10 phút và thanh toán bằng VietQR.', to: '/player/booking', icon: CalendarDays, tint: 'bg-red-50 text-red-700' },
+  { title: 'Đặt sân online', description: 'Xem lịch trống theo thời gian thực, giữ chỗ 10 phút và thanh toán trực tuyến qua VNPay.', to: '/player/booking', icon: CalendarDays, tint: 'bg-red-50 text-red-700' },
   { title: 'Buổi chơi Social', description: 'Mua vé tham gia buổi giao lưu hợp trình độ, không lo thiếu người.', to: '/social', icon: Users, tint: 'bg-gray-100 text-gray-700' },
   { title: 'Giải đấu', description: 'Đăng ký đội, xem điều lệ giải đấu và danh sách các đội tham dự.', to: '/tournaments', icon: Trophy, tint: 'bg-gray-100 text-gray-700' },
   { title: 'Ưu đãi thành viên', description: 'Xem các chương trình khuyến mãi đang mở và đăng nhập để nhận voucher.', to: '/vouchers', icon: Crown, tint: 'bg-red-50 text-red-700' },
@@ -28,7 +27,7 @@ const SERVICES: { title: string; description: string; to: string; icon: LucideIc
 const STEPS = [
   { title: 'Chọn môn và ngày chơi', description: 'Lọc theo môn thể thao, cơ sở và ngày để xem các khung giờ còn trống.' },
   { title: 'Giữ chỗ 10 phút', description: 'Chọn khung giờ, hệ thống giữ chỗ cho bạn trong 10 phút để thanh toán.' },
-  { title: 'Thanh toán và nhận sân', description: 'Quét mã VietQR, đến sân đọc mã đơn hoặc số điện thoại để check-in.' },
+  { title: 'Thanh toán và nhận sân', description: 'Thanh toán trực tuyến qua VNPay, đến sân đọc mã đơn hoặc số điện thoại để check-in.' },
 ];
 
 function QuickSearch() {
@@ -36,10 +35,13 @@ function QuickSearch() {
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [sportId, setSportId] = useState('');
   const [facilityId, setFacilityId] = useState('');
-  const [date, setDate] = useState(TODAY);
+  const [date, setDate] = useState(todayIso);
   const [results, setResults] = useState<CourtAvailability[]>([]);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [errors, setErrors] = useState<{ sport?: string; facility?: string; date?: string }>({});
+  const today = todayIso();
 
   useEffect(() => {
     let active = true;
@@ -54,52 +56,61 @@ function QuickSearch() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!sportId || !facilityId) {
-      toast.error('Chọn môn thể thao và cơ sở để tìm sân.');
-      return;
-    }
+    if (searching) return;
+    const nextErrors = {
+      sport: sportId ? undefined : 'Vui lòng chọn môn thể thao.',
+      facility: facilityId ? undefined : 'Vui lòng chọn cơ sở.',
+      date: date ? validateNotPast(date, 'Không thể chọn ngày đã qua.') : 'Vui lòng chọn ngày chơi.',
+    };
+    setErrors(nextErrors);
+    if (nextErrors.sport || nextErrors.facility || nextErrors.date) return;
     setSearching(true);
     void facilityApi.getAvailability(Number(facilityId), Number(sportId), date)
-      .then(setResults)
+      .then((rows) => { setResults(rows); setSearched(true); })
       .catch((error: unknown) => toast.error(getErrorMessage(error)))
       .finally(() => setSearching(false));
   };
 
-  const fieldClass = 'w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-600';
+  const fieldClass = (error?: string) => `min-h-11 w-full px-4 py-3 rounded-xl border bg-white text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-600 ${error ? 'border-red-500' : 'border-gray-200'}`;
+  const errorText = (message?: string) => message && <span role="alert" className="block text-sm text-red-600">{message}</span>;
 
   return (
-    <form id="quick-search" onSubmit={handleSubmit} className="bg-white text-gray-900 rounded-3xl shadow-2xl p-7 space-y-4 w-full max-w-md">
+    <form id="quick-search" onSubmit={handleSubmit} noValidate className="bg-white text-gray-900 rounded-3xl shadow-2xl p-5 sm:p-7 space-y-4 w-full max-w-md scroll-mt-24">
       <div>
         <h2 className="text-xl font-bold">Tìm sân nhanh</h2>
         <p className="text-sm text-gray-500">Chọn môn, cơ sở, ngày — xem sân trống ngay</p>
       </div>
       <label className="block space-y-1.5">
         <span className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Môn thể thao</span>
-        <select required disabled={loading} value={sportId} onChange={(e) => setSportId(e.target.value)} className={fieldClass}>
+        <select required disabled={loading} value={sportId} onChange={(e) => { setSportId(e.target.value); setSearched(false); setErrors((p) => ({ ...p, sport: undefined })); }} aria-invalid={errors.sport ? true : undefined} className={fieldClass(errors.sport)}>
           <option value="">Chọn môn thể thao</option>
           {sports.map((sport) => <option key={sport.id} value={sport.id}>{sport.sportName}</option>)}
         </select>
+        {errorText(errors.sport)}
       </label>
       <label className="block space-y-1.5">
         <span className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Cơ sở</span>
-        <select required disabled={loading} value={facilityId} onChange={(e) => setFacilityId(e.target.value)} className={fieldClass}>
+        <select required disabled={loading} value={facilityId} onChange={(e) => { setFacilityId(e.target.value); setSearched(false); setErrors((p) => ({ ...p, facility: undefined })); }} aria-invalid={errors.facility ? true : undefined} className={fieldClass(errors.facility)}>
           <option value="">Chọn cơ sở</option>
           {facilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name}</option>)}
         </select>
+        {errorText(errors.facility)}
       </label>
       <label className="block space-y-1.5">
         <span className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Ngày chơi</span>
-        <input type="date" value={date} min={TODAY} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
+        <input type="date" value={date} min={today} onChange={(e) => { setDate(e.target.value); setSearched(false); setErrors((p) => ({ ...p, date: undefined })); }} aria-invalid={errors.date ? true : undefined} className={fieldClass(errors.date)} />
+        {errorText(errors.date)}
       </label>
       <button type="submit" disabled={loading || searching || sports.length === 0 || facilities.length === 0} className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-red-700 to-red-600 hover:from-red-800 hover:to-red-700 text-white font-semibold shadow-lg disabled:opacity-60">
         <Search size={18} /> {searching ? 'Đang tìm...' : 'Tìm sân ngay'}
       </button>
-      {results.length > 0 && <div className="max-h-52 space-y-2 overflow-y-auto border-t border-gray-100 pt-3">
+      {searched && results.length === 0 && <p role="status" className="border-t border-gray-100 pt-3 text-sm text-gray-500">Cơ sở này chưa có sân cho môn đã chọn vào ngày này.</p>}
+      {searched && results.length > 0 && <div className="max-h-52 space-y-2 overflow-y-auto border-t border-gray-100 pt-3">
         {results.map((court) => {
           const free = court.slots.filter((slot) => slot.isAvailable);
           return <div key={court.courtId} className="rounded-xl bg-gray-50 p-3">
-            <p className="text-sm font-semibold">{court.courtName} <span className="font-normal text-gray-500">· {free.length} slot trống</span></p>
-            <p className="mt-1 text-xs text-gray-500">{free.slice(0, 3).map((slot) => `${slot.startTime.slice(0, 5)} · ${slot.price.toLocaleString('vi-VN')}đ`).join(' | ') || 'Không còn slot trống'}</p>
+            <p className="break-words text-sm font-semibold">{court.courtName} <span className="font-normal text-gray-500">· {free.length} khung giờ trống</span></p>
+            <p className="mt-1 text-xs text-gray-500">{free.slice(0, 3).map((slot) => `${slot.startTime.slice(0, 5)} · ${slot.price.toLocaleString('vi-VN')}đ`).join(' | ') || 'Không còn khung giờ trống'}</p>
           </div>;
         })}
       </div>}
@@ -111,29 +122,29 @@ function QuickSearch() {
 function Hero() {
   return (
     <section className="relative overflow-hidden text-white bg-[radial-gradient(ellipse_at_top_left,#6b1515_0%,#3d0b0b_45%,#250606_100%)]">
-      <div className="absolute -right-32 -top-32 w-[32rem] h-[32rem] rounded-full bg-red-700/20 blur-3xl" />
-      <div className="relative max-w-6xl mx-auto px-4 pt-16 pb-28 grid gap-12 lg:grid-cols-[1.2fr_1fr] items-center">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 w-[32rem] h-[32rem] max-w-full rounded-full bg-red-700/20 blur-3xl" />
+      <div className="relative max-w-6xl mx-auto px-4 pt-10 pb-24 sm:pt-16 sm:pb-28 grid gap-10 lg:gap-12 lg:grid-cols-[1.2fr_1fr] items-center">
         <div>
-          <p className="flex items-center gap-2 text-sm font-semibold tracking-wider text-red-200 uppercase mb-4"><span className="h-2 w-2 rounded-full bg-red-300 animate-pulse" />4 môn thể thao · chuỗi cụm sân đa cơ sở</p>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-tight mb-6">
+          <p className="flex items-center gap-2 text-xs sm:text-sm font-semibold tracking-wider text-red-200 uppercase mb-4"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-red-300 animate-pulse" />4 môn thể thao · chuỗi cụm sân đa cơ sở</p>
+          <h1 className="text-[2rem] sm:text-5xl lg:text-6xl font-extrabold leading-tight mb-6">
             Đặt sân thể thao<br />trong 30 giây
           </h1>
-          <p className="text-lg text-red-50/85 max-w-xl mb-8">
+          <p className="text-base sm:text-lg text-red-50/85 max-w-xl mb-8">
             SportHub kết nối bạn với sân cầu lông, pickleball, bóng đá mini và tennis. Xem khung giờ trống
             theo thời gian thực, giữ chỗ và thanh toán ngay — không cần gọi điện.
           </p>
-          <div className="flex flex-wrap gap-4 mb-12">
-            <button type="button" onClick={() => document.getElementById('quick-search')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-800 font-semibold shadow-lg">
+          <div className="flex flex-col gap-3 mb-12 sm:flex-row sm:flex-wrap sm:gap-4">
+            <button type="button" onClick={() => document.getElementById('quick-search')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-800 font-semibold shadow-lg">
               <Search size={18} /> Tìm sân trống
             </button>
-            <Link to="/facilities" className="px-7 py-3.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 font-semibold text-white">
+            <Link to="/facilities" className="text-center px-7 py-3.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 font-semibold text-white">
               Xem tất cả sân
             </Link>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 max-w-xl">
             {STATS.map((s) => (
               <div key={s.label}>
-                <p className="text-3xl font-extrabold">{s.value}</p>
+                <p className="text-2xl sm:text-3xl font-extrabold">{s.value}</p>
                 <p className="text-sm text-red-100/80">{s.label}</p>
               </div>
             ))}
@@ -158,7 +169,7 @@ export default function HomePage() {
       <PublicSiteHeader />
       <Hero />
 
-      <main className="max-w-6xl mx-auto px-4 py-16 space-y-20">
+      <main className="max-w-6xl mx-auto px-4 py-12 sm:py-16 space-y-16 sm:space-y-20">
         <section>
           <h2 className="text-2xl font-bold mb-2">Dịch vụ của SportHub</h2>
           <p className="text-muted mb-6">Mọi thứ bạn cần để chơi thể thao, trong một ứng dụng.</p>

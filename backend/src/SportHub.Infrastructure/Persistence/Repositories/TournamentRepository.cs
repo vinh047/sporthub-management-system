@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SportHub.Application.Interfaces.Repositories;
+using SportHub.Domain.Entities.Facility;
 using SportHub.Domain.Entities.Tournament;
 
 namespace SportHub.Infrastructure.Persistence.Repositories;
@@ -54,10 +55,26 @@ public class TournamentRepository(SportHubDbContext context)
             .ToListAsync();
     }
 
+    public async Task<HashSet<int>> GetRatingFlaggedMatchIdsAsync(int tournamentId, string flaggedPrefix)
+    {
+        var rows = await _context.SkillRatingHistories.AsNoTracking()
+            .Where(h => h.TournamentMatchId != null && h.TournamentMatch!.TournamentId == tournamentId)
+            .Select(h => new { MatchId = h.TournamentMatchId!.Value, h.ChangeReason })
+            .ToListAsync();
+        // Trận bị gắn cờ: mọi bản ghi lịch sử của trận đều mang tiền tố cờ (chưa có lần tính điểm thật).
+        return rows.GroupBy(r => r.MatchId)
+            .Where(g => g.All(r => (r.ChangeReason ?? string.Empty).StartsWith(flaggedPrefix, StringComparison.Ordinal)))
+            .Select(g => g.Key)
+            .ToHashSet();
+    }
+
     public async Task<Tournament?> GetWithMatchesAsync(int tournamentId)
         => await _dbSet
-            .Include(t => t.Teams).ThenInclude(team => team.Athletes)
+            .Include(t => t.Facility)
+            .Include(t => t.Teams).ThenInclude(team => team.Athletes).ThenInclude(a => a.User).ThenInclude(u => u.PlayerProfile)
             .Include(t => t.Matches).ThenInclude(m => m.Sets)
+            .Include(t => t.Matches).ThenInclude(m => m.Court)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(t => t.Id == tournamentId);
 
     public async Task<Tournament?> GetByIdWithDetailsAsync(int tournamentId, bool asNoTracking = false)
@@ -78,4 +95,16 @@ public class TournamentRepository(SportHubDbContext context)
 
     public async Task AddTeamAsync(TournamentTeam team)
         => await _context.TournamentTeams.AddAsync(team);
+
+    public async Task<List<Court>> GetSchedulableCourtsAsync(int facilityId, int sportId)
+        => await _context.Courts.AsNoTracking()
+            .Where(c => c.FacilityId == facilityId && c.SportId == sportId && c.IsActive)
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+
+    public Task<bool> HasOtherTournamentMatchAsync(int courtId, DateTime start, DateTime end, int excludeTournamentId)
+        => _context.TournamentMatches.AnyAsync(m =>
+            m.TournamentId != excludeTournamentId && m.CourtId == courtId &&
+            m.ScheduledStartTime.HasValue &&
+            m.ScheduledStartTime.Value > start.AddHours(-1) && m.ScheduledStartTime.Value < end);
 }

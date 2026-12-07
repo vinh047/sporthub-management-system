@@ -15,4 +15,7 @@ public interface INotificationService
     Task<IEnumerable<NotificationResponse>> GetMyNotificationsAsync(int userId);
 
     Task<bool> MarkAsReadAsync(int notificationId, int userId);
+
+    /// <summary>Đánh dấu tất cả thông báo của người dùng là đã đọc; trả về số thông báo đã cập nhật.</summary>
+    Task<int> MarkAllAsReadAsync(int userId);
 }

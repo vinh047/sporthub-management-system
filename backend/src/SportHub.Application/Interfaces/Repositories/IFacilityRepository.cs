@@ -21,5 +21,8 @@ public interface IFacilityRepository : IRepository<Facility>
         CancellationToken cancellationToken = default);
     Task<bool> HasMaintenanceOverlapAsync(int courtId, DateOnly date, TimeOnly start, TimeOnly end);
     Task AddMaintenanceAsync(CourtMaintenance maintenance);
+    Task<CourtMaintenance?> GetMaintenanceByIdAsync(int maintenanceId);
+    Task<IReadOnlyList<CourtMaintenance>> GetMaintenancesAsync(int courtId, DateOnly fromDate);
+    void RemoveMaintenance(CourtMaintenance maintenance);
     Task AddPricePolicyAsync(PricePolicy policy);
 }

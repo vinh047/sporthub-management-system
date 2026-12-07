@@ -122,7 +122,6 @@ public sealed class BookingLifecycleIntegrationTests
                 FacilityId = 1,
                 SportId = 1,
                 CourtName = "Expiry test court",
-                CourtType = CourtType.Indoor
             });
             setupContext.TimeSlots.AddRange(
                 new TimeSlot { Id = 1, SlotIndex = 1, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0) },

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SportHub.Application.DTOs.Payment;
+using SportHub.Application.Exceptions;
 using SportHub.Infrastructure.Payments;
 
 namespace SportHub.Tests;
@@ -41,6 +42,29 @@ public sealed class VnPayGatewayTests
         Assert.True(gateway.IsValidSignature(parameters));
         parameters["vnp_Amount"] = "1";
         Assert.False(gateway.IsValidSignature(parameters));
+    }
+
+    [Fact]
+    public void Missing_merchant_credentials_fail_with_a_gateway_unavailable_error()
+    {
+        var gateway = new VnPayGateway(
+            new HttpClient(),
+            Options.Create(new VnPayOptions
+            {
+                PaymentUrl = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+            }));
+
+        var exception = Assert.Throws<PaymentGatewayUnavailableException>(() =>
+            gateway.CreatePaymentUrl(
+                "SH-TEST-REFERENCE",
+                100_000,
+                "Test booking",
+                "127.0.0.1",
+                DateTime.UtcNow,
+                DateTime.UtcNow.AddMinutes(10)));
+
+        Assert.Contains("VNPay:TmnCode", exception.Message);
+        Assert.Contains("VNPay:HashSecret", exception.Message);
     }
 
     [Fact]

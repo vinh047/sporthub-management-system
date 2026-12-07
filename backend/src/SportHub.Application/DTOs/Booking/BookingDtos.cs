@@ -2,11 +2,14 @@ namespace SportHub.Application.DTOs.Booking;
 
 // --- Requests ---
 
+/// <summary>
+/// Giữ chỗ online (Player đã đăng nhập). GuestName/GuestPhone chỉ còn để tương thích ngược và bị bỏ qua
+/// khi có tài khoản; khách vãng lai đặt qua POS (<c>POST /api/pos/bookings</c>).
+/// </summary>
 public record HoldSlotRequest(
     int CourtId,
     DateOnly PlayDate,
     int TimeSlotId,
-    // Guest fields (khi Staff đặt hộ)
     string? GuestName,
     string? GuestPhone
 )
@@ -27,7 +30,10 @@ public record BookingResponse(
     List<BookingDetailDto> Details,
     string? PaymentStatus = null,
     string? RefundStatus = null,
-    decimal? RefundAmount = null
+    decimal? RefundAmount = null,
+    decimal OriginalAmount = 0,
+    decimal DiscountAmount = 0,
+    string? PromoCode = null
 );
 
 public record BookingPaymentStatusResponse(
@@ -48,7 +54,8 @@ public record BookingDetailDto(
     DateOnly PlayDate,
     TimeOnly StartTime,
     TimeOnly EndTime,
-    decimal SlotPrice
+    decimal SlotPrice,
+    string SportName
 );
 
 public record BookingDetailResponse(
@@ -60,7 +67,11 @@ public record BookingDetailResponse(
     string? GuestName,
     string? GuestPhone,
     List<BookingDetailDto> Details,
-    List<PaymentSummary> Payments
+    List<PaymentSummary> Payments,
+    decimal OriginalAmount = 0,
+    decimal DiscountAmount = 0,
+    string? PromoCode = null,
+    DateTime? HoldExpiresAt = null
 );
 
 public record PaymentSummary(

@@ -14,7 +14,10 @@ export type CourtSlotStatus =
   | 'Held'
   | 'Confirmed'
   | 'Social'
+  | 'Tournament'
   | 'Maintenance'
+  | 'InUse'
+  | 'Closed'
   | 'Unavailable';
 
 export interface SlotAvailability {
@@ -32,6 +35,7 @@ export interface BookingDetail {
   courtId: number;
   courtName: string;
   facilityName: string;
+  sportName: string;
   playDate: string;
   startTime: string;
   endTime: string;
@@ -43,13 +47,39 @@ export interface Booking {
   bookingCode: string;
   status: BookingStatus | string;
   totalAmount: number;
+  originalAmount?: number;
   discountAmount?: number;
   finalAmount?: number;
+  promoCode?: string | null;
   holdExpiresAt: string | null;
   details: BookingDetail[];
   paymentStatus?: string | null;
   refundStatus?: string | null;
   refundAmount?: number | null;
+}
+
+export interface BookingPaymentSummary {
+  id: number;
+  paymentMethod: string;
+  amount: number;
+  status: string;
+  processedAt: string | null;
+}
+
+export interface BookingDetailResponse {
+  id: number;
+  bookingCode: string;
+  status: BookingStatus | string;
+  totalAmount: number;
+  userName: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  details: BookingDetail[];
+  payments: BookingPaymentSummary[];
+  originalAmount: number;
+  discountAmount: number;
+  promoCode: string | null;
+  holdExpiresAt: string | null;
 }
 
 export interface BookingPaymentStatus {
@@ -107,7 +137,7 @@ export const bookingApi = {
           : Array.from({ length: 17 }, (_, index) => {
               const startHour = 6 + index;
               const endHour = startHour + 1;
-              const isPeakHour = startHour >= 17 && endHour <= 21;
+              const isPeakHour = startHour >= 17 && endHour <= 22;
               return {
                 timeSlotId: index + 1,
                 startTime: `${String(startHour).padStart(2, '0')}:00:00`,
@@ -144,6 +174,11 @@ export const bookingApi = {
 
   getMyBookings: async () => {
     const response = await axiosInstance.get<ApiResponse<Booking[]>>('/booking/my-bookings');
+    return requireData(response.data);
+  },
+
+  getDetail: async (bookingId: number) => {
+    const response = await axiosInstance.get<ApiResponse<BookingDetailResponse>>(`/booking/${bookingId}`);
     return requireData(response.data);
   },
 

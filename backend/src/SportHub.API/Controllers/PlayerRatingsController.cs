@@ -12,9 +12,9 @@ public sealed class PlayerRatingsController(IPlayerRatingService ratings) : ApiC
     public async Task<IActionResult> Mine(CancellationToken ct) =>
         Ok(await ratings.GetMyDashboardAsync(RequiredUserId, ct));
 
-    // Controlled admin operation. It does NOT set tournament match results.
+    // Admin tính lại / chấp nhận trận bị gắn cờ sau khi kiểm tra thủ công. Không sửa kết quả trận.
     [HttpPost("tournament-matches/{matchId:int}/calculate")]
     [Authorize(Roles = "ADMIN")]
-    public async Task<IActionResult> Calculate(int matchId, CancellationToken ct) =>
-        Ok(await ratings.ApplyTournamentMatchAsync(matchId, ct));
+    public async Task<IActionResult> Calculate(int matchId, [FromQuery] bool acceptFlagged, CancellationToken ct) =>
+        Ok(await ratings.ApplyTournamentMatchAsync(matchId, acceptFlagged, ct));
 }

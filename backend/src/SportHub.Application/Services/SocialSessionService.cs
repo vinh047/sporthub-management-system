@@ -1,4 +1,5 @@
 using System.Data;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Social;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -8,8 +9,19 @@ using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
+public class SocialSessionService(
+    IUnitOfWork uow,
+    ICourtStatusNotifier? courtStatusNotifier = null) : ISocialSessionService
 {
+    public async Task<IReadOnlyList<SocialTimeSlotDto>> GetTimeSlotsAsync(int userId)
+    {
+        await GetManagerAsync(userId);
+        return (await uow.Facilities.GetTimeSlotsAsync())
+            .OrderBy(slot => slot.SlotIndex)
+            .Select(slot => new SocialTimeSlotDto(slot.Id, slot.SlotIndex, slot.StartTime, slot.EndTime))
+            .ToList();
+    }
+
     public async Task<IEnumerable<SocialSessionListItemDto>> SearchAsync(int? sportId, int? facilityId, decimal? minSkill, decimal? maxSkill, DateOnly? date)
     {
         if (sportId is <= 0 || facilityId is <= 0 || minSkill is < 1 or > 5 || maxSkill is < 1 or > 5 || minSkill > maxSkill)
@@ -51,6 +63,8 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
             await uow.SocialSessions.AddAsync(session);
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
+            // UC14e: các sân con bị khóa trên lịch chung (trạng thái Social) — cập nhật sơ đồ realtime.
+            await NotifyCourtsAsync(session, session.SessionCourts.Select(c => c.CourtId), SlotStatuses.Social);
             return Map(session);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
@@ -67,6 +81,9 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
             EnsureFacility(user, input.FacilityId);
             EnsureEditable(session);
             await ValidateAsync(input, id);
+            var oldCourts = session.SessionCourts.Select(c => c.CourtId).ToList();
+            var oldSnapshot = new SocialSession { FacilityId = session.FacilityId, PlayDate = session.PlayDate,
+                StartTime = session.StartTime, EndTime = session.EndTime };
             Apply(session, input);
             foreach (var court in session.SessionCourts.Where(c => !input.CourtIds.Contains(c.CourtId)).ToList())
             {
@@ -77,6 +94,8 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
                 session.SessionCourts.Add(new SocialSessionCourt { CourtId = courtId });
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
+            await NotifyCourtsAsync(oldSnapshot, oldCourts, SlotStatuses.Available);
+            await NotifyCourtsAsync(session, session.SessionCourts.Select(c => c.CourtId), SlotStatuses.Social);
             return Map(session);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
@@ -94,6 +113,7 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
             session.Status = "Cancelled";
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
+            await NotifyCourtsAsync(session, session.SessionCourts.Select(c => c.CourtId), SlotStatuses.Available);
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
     }
@@ -123,8 +143,8 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
     {
         if (session.Status != "Published" || session.PlayDate.ToDateTime(session.StartTime) <= VietnamNow())
             throw new ConflictException("Chỉ được sửa/hủy buổi Published chưa bắt đầu.");
-        // Ticket refunds belong to week 5; do not discard paid tickets.
-        if (session.Participants.Any(p => p.Status != "Cancelled"))
+        // Không tự hủy vé đã bán: cần xử lý vé (hoàn tiền) trước khi sửa/hủy buổi.
+        if (session.Participants.Any(p => SocialTicketPolicy.OccupiesSlot(p, DateTime.UtcNow)))
             throw new ConflictException("Buổi đã có người tham gia; cần xử lý vé trước khi sửa/hủy.");
     }
 
@@ -133,8 +153,15 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
         var results = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
         if (!System.ComponentModel.DataAnnotations.Validator.TryValidateObject(input, new(input), results, true))
             throw new ValidationException(results.Select(r => r.ErrorMessage ?? "Dữ liệu không hợp lệ."));
-        if (input.StartTime >= input.EndTime || input.PlayDate.ToDateTime(input.StartTime) <= VietnamNow() || input.MinSkill > input.MaxSkill)
-            throw new ValidationException(["Ngày giờ chơi hoặc khoảng trình độ không hợp lệ."]);
+        var errors = new List<string>();
+        if (input.StartTime >= input.EndTime)
+            errors.Add("Giờ kết thúc phải sau giờ bắt đầu.");
+        if (input.PlayDate.ToDateTime(input.StartTime) <= VietnamNow())
+            errors.Add("Thời gian bắt đầu phải ở tương lai.");
+        if (input.MinSkill > input.MaxSkill)
+            errors.Add("Trình độ tối thiểu không được lớn hơn trình độ tối đa.");
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
         if (input.CourtIds.Any(c => c <= 0) || input.CourtIds.Distinct().Count() != input.CourtIds.Count)
             throw new ValidationException(["Danh sách sân không hợp lệ hoặc trùng lặp."]);
         var facility = await uow.Facilities.GetByIdAsync(input.FacilityId);
@@ -143,6 +170,9 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
         if (sport is null || !sport.IsActive) throw new NotFoundException("Môn thể thao hoạt động", input.SportId);
         if (input.StartTime < facility.OpenTime || input.EndTime > facility.CloseTime)
             throw new ValidationException(["Giờ chơi phải nằm trong giờ mở cửa cơ sở."]);
+        if (!SocialTimeSlotPolicy.IsConfiguredContiguousRange(
+                await uow.Facilities.GetTimeSlotsAsync(), input.StartTime, input.EndTime))
+            throw new ValidationException(["Giờ bắt đầu và kết thúc phải bao phủ trọn vẹn một hoặc nhiều khung giờ liên tiếp đã cấu hình."]);
         foreach (var courtId in input.CourtIds)
         {
             var court = await uow.Courts.GetByIdAsync(courtId);
@@ -151,6 +181,17 @@ public class SocialSessionService(IUnitOfWork uow) : ISocialSessionService
         }
         if (await uow.SocialSessions.HasCourtConflictAsync(input.CourtIds.ToArray(), input.PlayDate, input.StartTime, input.EndTime, excludeId))
             throw new ConflictException("Một hoặc nhiều sân đã được đặt, bảo trì hoặc có buổi Social trùng giờ.");
+    }
+
+    private async Task NotifyCourtsAsync(SocialSession session, IEnumerable<int> courtIds, string status)
+    {
+        if (courtStatusNotifier is null) return;
+        var slots = (await uow.Facilities.GetTimeSlotsAsync())
+            .Where(ts => ts.StartTime < session.EndTime && session.StartTime < ts.EndTime)
+            .ToList();
+        foreach (var courtId in courtIds.Distinct())
+            foreach (var slot in slots)
+                await courtStatusNotifier.NotifySlotUpdatedAsync(session.FacilityId, courtId, session.PlayDate, slot.Id, status);
     }
 
     private static void Apply(SocialSession s, CreateSocialSessionDto d)

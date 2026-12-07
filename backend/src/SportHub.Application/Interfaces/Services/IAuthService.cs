@@ -11,11 +11,6 @@ public interface IAuthService
 
     Task<MeResponse> GetMeAsync(int userId);
 
-    Task UpdateSportProfileAsync(
-        int userId,
-        UpdateSportProfileRequest request
-    );
-
     Task<MeResponse> UpdateAccountAsync(
         int userId,
         UpdateAccountRequest request

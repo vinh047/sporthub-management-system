@@ -397,7 +397,11 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     private static async Task SeedCourtsAsync(SportHubDbContext db, ILogger logger)
     {
-        if (await db.Courts.AnyAsync()) return;
+        if (await db.Courts.AnyAsync())
+        {
+            await EnsureBinhThanhFootballCourtsAsync(db, logger);
+            return;
+        }
 
         logger.LogInformation("Seeding courts...");
 
@@ -405,36 +409,64 @@ public static class DbSeeder
         {
             // ── Facility 1 – Quan 7 ───────────────────────────────────────
             // Cau long (Sport 1)
-            new() { Id = 1,  FacilityId = 1, SportId = 1, CourtName = "San CL-01",  CourtType = CourtType.Indoor,  IsActive = true  },
-            new() { Id = 2,  FacilityId = 1, SportId = 1, CourtName = "San CL-02",  CourtType = CourtType.Indoor,  IsActive = true  },
-            new() { Id = 3,  FacilityId = 1, SportId = 1, CourtName = "San CL-03",  CourtType = CourtType.Indoor,  IsActive = true  },
-            new() { Id = 4,  FacilityId = 1, SportId = 1, CourtName = "San CL-04",  CourtType = CourtType.Indoor,  IsActive = true  },
+            new() { Id = 1,  FacilityId = 1, SportId = 1, CourtName = "San CL-01",  IsActive = true  },
+            new() { Id = 2,  FacilityId = 1, SportId = 1, CourtName = "San CL-02",  IsActive = true  },
+            new() { Id = 3,  FacilityId = 1, SportId = 1, CourtName = "San CL-03",  IsActive = true  },
+            new() { Id = 4,  FacilityId = 1, SportId = 1, CourtName = "San CL-04",  IsActive = true  },
 
             // Pickleball (Sport 2)
-            new() { Id = 5,  FacilityId = 1, SportId = 2, CourtName = "San PB-01",  CourtType = CourtType.Outdoor, IsActive = true  },
-            new() { Id = 6,  FacilityId = 1, SportId = 2, CourtName = "San PB-02",  CourtType = CourtType.Outdoor, IsActive = true  },
+            new() { Id = 5,  FacilityId = 1, SportId = 2, CourtName = "San PB-01",  IsActive = true  },
+            new() { Id = 6,  FacilityId = 1, SportId = 2, CourtName = "San PB-02",  IsActive = true  },
 
             // Bong da 5 (Sport 3)
-            new() { Id = 7,  FacilityId = 1, SportId = 3, CourtName = "San BD5-01", CourtType = CourtType.Outdoor, IsActive = true  },
-            new() { Id = 8,  FacilityId = 1, SportId = 3, CourtName = "San BD5-02", CourtType = CourtType.Outdoor, IsActive = true  },
+            new() { Id = 7,  FacilityId = 1, SportId = 3, CourtName = "San BD5-01", IsActive = true  },
+            new() { Id = 8,  FacilityId = 1, SportId = 3, CourtName = "San BD5-02", IsActive = true  },
 
             // ── Facility 2 – Binh Thanh ───────────────────────────────────
             // Cau long (Sport 1)
-            new() { Id = 9,  FacilityId = 2, SportId = 1, CourtName = "San CL-A1",  CourtType = CourtType.Indoor,  IsActive = true  },
-            new() { Id = 10, FacilityId = 2, SportId = 1, CourtName = "San CL-A2",  CourtType = CourtType.Indoor,  IsActive = true  },
+            new() { Id = 9,  FacilityId = 2, SportId = 1, CourtName = "San CL-A1",  IsActive = true  },
+            new() { Id = 10, FacilityId = 2, SportId = 1, CourtName = "San CL-A2",  IsActive = true  },
 
             // Pickleball (Sport 2)
-            new() { Id = 11, FacilityId = 2, SportId = 2, CourtName = "San PB-A1",  CourtType = CourtType.Indoor,  IsActive = true  },
-            new() { Id = 12, FacilityId = 2, SportId = 2, CourtName = "San PB-A2",  CourtType = CourtType.Indoor,  IsActive = true  },
+            new() { Id = 11, FacilityId = 2, SportId = 2, CourtName = "San PB-A1",  IsActive = true  },
+            new() { Id = 12, FacilityId = 2, SportId = 2, CourtName = "San PB-A2",  IsActive = true  },
 
             // Tennis (Sport 4)
-            new() { Id = 13, FacilityId = 2, SportId = 4, CourtName = "San TN-01",  CourtType = CourtType.Outdoor, IsActive = true  },
-            new() { Id = 14, FacilityId = 2, SportId = 4, CourtName = "San TN-02",  CourtType = CourtType.Outdoor, IsActive = true  },
+            new() { Id = 13, FacilityId = 2, SportId = 4, CourtName = "San TN-01",  IsActive = true  },
+            new() { Id = 14, FacilityId = 2, SportId = 4, CourtName = "San TN-02",  IsActive = true  },
+
+            // Bong da 5 (Sport 3)
+            new() { Id = 15, FacilityId = 2, SportId = 3, CourtName = "San BD5-BT-01", IsActive = true },
+            new() { Id = 16, FacilityId = 2, SportId = 3, CourtName = "San BD5-BT-02", IsActive = true },
         };
 
         await db.Courts.AddRangeAsync(courts);
         await SaveChangesWithIdentityInsertAsync(db, "Courts");
 
+    }
+
+    private static async Task EnsureBinhThanhFootballCourtsAsync(SportHubDbContext db, ILogger logger)
+    {
+        var existingNames = await db.Courts
+            .Where(court => court.FacilityId == 2 && court.SportId == 3)
+            .Select(court => court.CourtName)
+            .ToListAsync();
+        var missingCourts = new[] { "San BD5-BT-01", "San BD5-BT-02" }
+            .Where(name => !existingNames.Contains(name))
+            .Select(name => new Court
+            {
+                FacilityId = 2,
+                SportId = 3,
+                CourtName = name,
+                IsActive = true
+            })
+            .ToList();
+
+        if (missingCourts.Count == 0) return;
+
+        await db.Courts.AddRangeAsync(missingCourts);
+        await db.SaveChangesAsync();
+        logger.LogInformation("Ensured {CourtCount} five-a-side football courts at Bình Thạnh.", missingCourts.Count);
     }
 
     private static async Task SeedMaintenanceFixturesAsync(SportHubDbContext db, ILogger logger)
@@ -493,9 +525,9 @@ public static class DbSeeder
 
         logger.LogInformation("Seeding time slots...");
 
-        // Peak: 17:00 – 21:00
+        // Peak: 17:00 – 22:00
         var peakStart = new TimeOnly(17, 0);
-        var peakEnd   = new TimeOnly(21, 0);
+        var peakEnd   = new TimeOnly(22, 0);
 
         var slots = new List<TimeSlot>();
         const int startHour = 6;
@@ -524,7 +556,11 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     private static async Task SeedPricePoliciesAsync(SportHubDbContext db, ILogger logger)
     {
-        if (await db.PricePolicies.AnyAsync()) return;
+        if (await db.PricePolicies.AnyAsync())
+        {
+            await EnsureBinhThanhFootballPricePolicyAsync(db, logger);
+            return;
+        }
 
         logger.LogInformation("Seeding price policies and rule details...");
 
@@ -539,6 +575,7 @@ public static class DbSeeder
             (FacId: 2, SportId: 1, Base: 70_000m,  Weekend: 20m, Id: 4),  // Binh Thanh – Cau long
             (FacId: 2, SportId: 2, Base: 110_000m, Weekend: 15m, Id: 5),  // Binh Thanh – Pickleball
             (FacId: 2, SportId: 4, Base: 150_000m, Weekend: 30m, Id: 6),  // Binh Thanh – Tennis
+            (FacId: 2, SportId: 3, Base: 300_000m, Weekend: 25m, Id: 7),  // Binh Thanh – Bong da 5
         };
 
         var policies = policyDefs.Select(p => new PricePolicy
@@ -582,6 +619,64 @@ public static class DbSeeder
 
         await db.PriceRuleDetails.AddRangeAsync(ruleDetails);
         await SaveChangesWithIdentityInsertAsync(db, "PriceRuleDetails");
+    }
+
+    private static async Task EnsureBinhThanhFootballPricePolicyAsync(SportHubDbContext db, ILogger logger)
+    {
+        const int facilityId = 2;
+        const int sportId = 3;
+        var effectiveFrom = new DateOnly(2024, 1, 1);
+        var policy = await db.PricePolicies.FirstOrDefaultAsync(item =>
+            item.FacilityId == facilityId &&
+            item.SportId == sportId &&
+            item.EffectiveFrom == effectiveFrom);
+
+        if (policy is null)
+        {
+            policy = new PricePolicy
+            {
+                FacilityId = facilityId,
+                SportId = sportId,
+                BasePrice = 300_000m,
+                WeekendSurchargePercent = 25m,
+                EffectiveFrom = effectiveFrom,
+                IsActive = true
+            };
+            await db.PricePolicies.AddAsync(policy);
+            await db.SaveChangesAsync();
+        }
+
+        var timeSlots = await db.TimeSlots.ToListAsync();
+        var existingSlotIds = await db.PriceRuleDetails
+            .Where(rule => rule.PolicyId == policy.Id)
+            .Select(rule => rule.TimeSlotId)
+            .ToListAsync();
+        var missingRules = timeSlots
+            .Where(slot => !existingSlotIds.Contains(slot.Id))
+            .Select(slot =>
+            {
+                var isPeak = slot.IsDefaultPeak;
+                var rate = isPeak
+                    ? Math.Round(policy.BasePrice * 1.3m / 1000m) * 1000m
+                    : policy.BasePrice;
+
+                return new PriceRuleDetail
+                {
+                    PolicyId = policy.Id,
+                    TimeSlotId = slot.Id,
+                    HourlyRate = rate,
+                    IsPeakHour = isPeak
+                };
+            })
+            .ToList();
+
+        if (missingRules.Count == 0) return;
+
+        await db.PriceRuleDetails.AddRangeAsync(missingRules);
+        await db.SaveChangesAsync();
+        logger.LogInformation(
+            "Ensured five-a-side football pricing at Bình Thạnh with {RuleCount} slot rates.",
+            missingRules.Count);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -741,7 +836,7 @@ public static class DbSeeder
             new() { ParamKey = "CANCELLATION_FREE_HOURS",    ParamValue = "24",    Description = "So gio truoc gio choi duoc huy mien phi" },
             new() { ParamKey = "CANCELLATION_PENALTY_50PCT", ParamValue = "6",     Description = "So gio truoc gio choi bi phat 50%" },
             new() { ParamKey = "PEAK_HOURS_START",           ParamValue = "17:00", Description = "Gio bat dau khung cao diem (HH:mm)" },
-            new() { ParamKey = "PEAK_HOURS_END",             ParamValue = "21:00", Description = "Gio ket thuc khung cao diem (HH:mm)" },
+            new() { ParamKey = "PEAK_HOURS_END",             ParamValue = "22:00", Description = "Gio ket thuc khung cao diem (HH:mm)" },
             new() { ParamKey = "MAX_BOOKING_DAYS_AHEAD",     ParamValue = "30",    Description = "So ngay toi da co the dat truoc" },
             new() { ParamKey = "MAX_SLOTS_PER_BOOKING",      ParamValue = "4",     Description = "So slot toi da trong mot lan dat" },
             new() { ParamKey = "JWT_EXPIRY_MINUTES",         ParamValue = "60",    Description = "Thoi gian het han Access Token (phut)" },

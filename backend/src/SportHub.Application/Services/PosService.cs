@@ -1,9 +1,10 @@
+using System.Data;
+using Microsoft.Extensions.Logging;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Pos;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
-using Microsoft.Extensions.Logging;
 using SportHub.Domain.Entities.Booking;
-using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Enums;
 using SportHub.Domain.Exceptions;
@@ -16,8 +17,15 @@ public class PosService(
     IPricingService pricing,
     ICourtStatusNotifier? courtStatusNotifier = null,
     INotificationService? notificationService = null,
-    ILogger<PosService>? logger = null) : IPosService
+    ILogger<PosService>? logger = null,
+    ILoyaltyService? loyaltyService = null) : IPosService
 {
+    private const int MaxSlotsPerBooking = 17;
+    private const int MaxDaysAhead = 90;
+    private static readonly string[] CounterPaymentMethodCodes = ["CASH", "QR_TRANSFER"];
+
+    private readonly ILoyaltyService loyalty = loyaltyService ?? new LoyaltyService(uow);
+
     public async Task<List<PosCustomerDto>> SearchCustomersAsync(string keyword)
     {
         if (string.IsNullOrWhiteSpace(keyword) || keyword.Trim().Length < 2)
@@ -34,49 +42,13 @@ public class PosService(
         )).ToList();
     }
 
+    /// <summary>
+    /// UC10: nhân viên bán sân tại quầy — đơn Confirmed ngay, thu tiền mặt/chuyển khoản.
+    /// Khóa slot trong transaction Serializable để không trùng với khách đang giữ chỗ online.
+    /// </summary>
     public async Task<PosBookingResponse> CreateBookingAsync(PosBookingRequest request, int staffUserId, bool isAdmin)
     {
-        var errors = new List<string>();
-        var today = DateOnly.FromDateTime(DateTime.Now);
-
-        var slotIds = request.TimeSlotIds ?? [];
-        if (request.CourtId <= 0)
-            errors.Add("Vui lòng chọn sân thi đấu hợp lệ.");
-        if (slotIds.Count == 0)
-            errors.Add("Chọn ít nhất 1 khung giờ.");
-        else
-        {
-            if (slotIds.Count > 17)
-                errors.Add("Không thể đặt quá 17 khung giờ trong một đơn.");
-            if (slotIds.Any(id => id <= 0))
-                errors.Add("Danh sách khung giờ chứa mã không hợp lệ.");
-            if (slotIds.Distinct().Count() != slotIds.Count)
-                errors.Add("Khung giờ bị chọn trùng.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.GuestName))
-            errors.Add("Nhập tên khách.");
-        else if (request.GuestName.Trim().Length is < 2 or > 100)
-            errors.Add("Tên khách phải từ 2 đến 100 ký tự.");
-
-        if (string.IsNullOrWhiteSpace(request.GuestPhone))
-            errors.Add("Nhập số điện thoại khách.");
-        else
-        {
-            var phoneDigits = new string(request.GuestPhone.Trim().Where(char.IsDigit).ToArray());
-            if (phoneDigits.Length is < 9 or > 15)
-                errors.Add("Số điện thoại khách không hợp lệ (cần 9–15 chữ số).");
-        }
-
-        if (request.PlayDate < today)
-            errors.Add("Không đặt được ngày trong quá khứ.");
-        else if (request.PlayDate > today.AddDays(90))
-            errors.Add("Chỉ hỗ trợ đặt sân tại quầy trước tối đa 90 ngày.");
-
-        if (request.PaymentMethodId <= 0)
-            errors.Add("Phương thức thanh toán không hợp lệ.");
-
-        if (errors.Count > 0) throw new ValidationException(errors);
+        ValidateRequest(request);
 
         var court = await uow.Courts.GetByIdAsync(request.CourtId)
             ?? throw new NotFoundException("Sân", request.CourtId);
@@ -90,98 +62,113 @@ public class PosService(
                 throw new ForbiddenException("Bạn không được phân công ở cơ sở này.");
         }
 
-        var allTimeSlots = await uow.Facilities.GetTimeSlotsAsync();
-        var resolvedSlotIds = new List<int>();
-        var slotPrices = new Dictionary<int, decimal>();
+        var method = await uow.Payments.GetActiveMethodByIdAsync(request.PaymentMethodId);
+        if (method is null || !CounterPaymentMethodCodes.Contains(method.MethodCode, StringComparer.OrdinalIgnoreCase))
+            throw new ValidationException(["Tại quầy chỉ nhận tiền mặt hoặc chuyển khoản."]);
 
-        foreach (var requestedSlotId in slotIds)
+        // Gắn đơn với tài khoản thành viên (nếu có) để chiết khấu hạng và tích điểm.
+        int? customerUserId = null;
+        string? customerTier = null;
+        if (request.CustomerUserId is > 0)
         {
-            var matchedSlot = allTimeSlots.FirstOrDefault(s => s.Id == requestedSlotId)
-                ?? allTimeSlots.FirstOrDefault(s => s.SlotIndex == requestedSlotId)
-                ?? throw new NotFoundException("Khung giờ", requestedSlotId);
-
-            var canonicalSlotId = matchedSlot.Id;
-            if (!await uow.Bookings.IsSlotAvailableAsync(court.Id, request.PlayDate, canonicalSlotId))
-                throw new ConflictException($"Khung giờ {matchedSlot.StartTime:HH\\:mm}–{matchedSlot.EndTime:HH\\:mm} vừa có người đặt hoặc đang bảo trì.");
-
-            resolvedSlotIds.Add(canonicalSlotId);
-            slotPrices[canonicalSlotId] = await pricing.CalculateSlotPriceAsync(court.Id, request.PlayDate, canonicalSlotId);
+            var customer = await uow.PlayerProfiles.GetByUserIdAsync(request.CustomerUserId.Value)
+                ?? throw new NotFoundException("Khách thành viên", request.CustomerUserId.Value);
+            if (customer.User is { IsActive: false })
+                throw new ValidationException(["Tài khoản khách thành viên đang bị khóa."]);
+            customerUserId = customer.UserId;
+            customerTier = customer.CurrentTier;
         }
 
-        var total = slotPrices.Values.Sum();
+        var allTimeSlots = await uow.Facilities.GetTimeSlotsAsync();
+        var slots = new List<Domain.Entities.Facility.TimeSlot>();
+        foreach (var requestedSlotId in request.TimeSlotIds)
+        {
+            var slot = allTimeSlots.FirstOrDefault(s => s.Id == requestedSlotId)
+                ?? allTimeSlots.FirstOrDefault(s => s.SlotIndex == requestedSlotId)
+                ?? throw new NotFoundException("Khung giờ", requestedSlotId);
+            if (slots.Any(existing => existing.Id == slot.Id))
+                throw new ValidationException(["Khung giờ bị chọn trùng."]);
+            slots.Add(slot);
+        }
+
+        var prices = await pricing.GetSlotPricesAsync(court.Id, request.PlayDate);
+        if (slots.Any(slot => !prices.ContainsKey(slot.Id)))
+            throw new ValidationException(["Không tìm thấy giá cho một hoặc nhiều khung giờ đã chọn."]);
+
+        var total = slots.Sum(slot => prices[slot.Id]);
+        var tierDiscount = LoyaltyPolicy.CalculateTierDiscount(customerTier, total);
+        var finalAmount = total - tierDiscount;
         var booking = new BookingEntity
         {
-            BookingCode = $"POS{DateTime.Now:yyMMddHHmmss}",
-            UserId = request.CustomerUserId > 0 ? request.CustomerUserId : null,
-            GuestName = (request.GuestName ?? string.Empty).Trim(),
-            GuestPhone = (request.GuestPhone ?? string.Empty).Trim(),
+            BookingCode = BookingCodes.NewPosCode(),
+            UserId = customerUserId,
+            GuestName = request.GuestName.Trim(),
+            GuestPhone = request.GuestPhone.Trim(),
             TotalAmount = total,
-            FinalAmount = total,
+            DiscountAmount = tierDiscount,
+            TierDiscountAmount = tierDiscount,
+            FinalAmount = finalAmount,
             BookingStatus = BookingStatus.Confirmed,
             CreatedByStaffId = staffUserId
         };
-
-        foreach (var slotId in resolvedSlotIds)
+        foreach (var slot in slots.OrderBy(slot => slot.StartTime))
         {
             booking.Details.Add(new BookingDetail
             {
                 CourtId = court.Id,
                 PlayDate = request.PlayDate,
-                TimeSlotId = slotId,
-                SlotPrice = slotPrices[slotId]
+                TimeSlotId = slot.Id,
+                SlotPrice = prices[slot.Id]
             });
         }
 
         booking.PaymentTransactions.Add(new PaymentTransaction
         {
-            PaymentMethodId = request.PaymentMethodId,
-            Amount = total,
+            PaymentMethodId = method.Id,
+            Amount = finalAmount,
+            ReferenceCode = $"POS-PAY-{Guid.NewGuid():N}"[..24].ToUpperInvariant(),
             Status = PaymentStatus.Confirmed,
+            TransactionType = PaymentTransactionType.Payment,
             ProcessedAt = DateTime.UtcNow,
             StaffVerifierId = staffUserId
         });
 
-        await uow.Bookings.AddAsync(booking);
-        await uow.SaveChangesAsync();
-
-        // Nếu gắn với tài khoản thành viên đã đăng ký -> cộng điểm tích lũy & lưu lịch sử ngay
-        if (booking.UserId.HasValue && total > 0m)
+        await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
         {
-            var profile = await uow.CheckIns.GetOrCreatePlayerProfileAsync(booking.UserId.Value);
-            if (profile is not null)
+            foreach (var slot in slots)
             {
-                var earnedPoints = Math.Max(1, (int)Math.Floor(total / 10000m));
-                profile.LoyaltyPoints += earnedPoints;
-                profile.CurrentTier = profile.LoyaltyPoints switch
-                {
-                    >= 1000 => "Platinum",
-                    >= 500 => "Gold",
-                    >= 200 => "Silver",
-                    _ => "Bronze"
-                };
+                await uow.Bookings.LockSlotAsync(court.Id, request.PlayDate, slot.Id);
+                var status = await uow.Bookings.GetSlotStatusAsync(court.Id, request.PlayDate, slot.Id);
+                BookingService.EnsureSlotCanBeBooked(status, slot.StartTime, slot.EndTime);
+            }
 
-                await uow.CheckIns.AddLoyaltyHistoryAsync(new LoyaltyHistory
-                {
-                    UserId = booking.UserId.Value,
-                    PointsChanged = earnedPoints,
-                    Reason = $"Đặt sân & thanh toán tại quầy POS ({booking.BookingCode})",
-                    RelatedBookingId = booking.Id,
-                    CreatedAt = DateTime.UtcNow
-                });
+            await uow.Bookings.AddAsync(booking);
+            await uow.SaveChangesAsync();
+            if (customerUserId is int memberId)
+            {
+                await loyalty.AwardPointsAsync(memberId, booking.Id, finalAmount);
                 await uow.SaveChangesAsync();
             }
+
+            await uow.CommitTransactionAsync();
+        }
+        catch
+        {
+            await uow.RollbackTransactionAsync();
+            throw;
         }
 
         if (courtStatusNotifier is not null)
         {
-            foreach (var slotId in resolvedSlotIds)
+            foreach (var detail in booking.Details)
             {
                 await courtStatusNotifier.NotifySlotUpdatedAsync(
                     court.FacilityId,
                     court.Id,
                     request.PlayDate,
-                    slotId,
-                    "Confirmed");
+                    detail.TimeSlotId,
+                    SlotStatuses.Confirmed);
             }
         }
 
@@ -205,6 +192,49 @@ public class PosService(
             }
         }
 
-        return new PosBookingResponse(booking.Id, booking.BookingCode, total);
+        return new PosBookingResponse(booking.Id, booking.BookingCode, total, tierDiscount, finalAmount);
+    }
+
+    private static void ValidateRequest(PosBookingRequest request)
+    {
+        var errors = new List<string>();
+        var today = VietnamTime.Today;
+        var slotIds = request.TimeSlotIds ?? [];
+
+        if (request.CourtId <= 0)
+            errors.Add("Vui lòng chọn sân thi đấu hợp lệ.");
+        if (slotIds.Count == 0)
+            errors.Add("Chọn ít nhất 1 khung giờ.");
+        else
+        {
+            if (slotIds.Count > MaxSlotsPerBooking)
+                errors.Add($"Không thể đặt quá {MaxSlotsPerBooking} khung giờ trong một đơn.");
+            if (slotIds.Any(id => id <= 0))
+                errors.Add("Danh sách khung giờ chứa mã không hợp lệ.");
+            if (slotIds.Distinct().Count() != slotIds.Count)
+                errors.Add("Khung giờ bị chọn trùng.");
+        }
+
+        var guestName = request.GuestName?.Trim() ?? string.Empty;
+        if (guestName.Length == 0)
+            errors.Add("Nhập tên khách.");
+        else if (guestName.Length is < 2 or > 100)
+            errors.Add("Tên khách phải từ 2 đến 100 ký tự.");
+
+        if (string.IsNullOrWhiteSpace(request.GuestPhone))
+            errors.Add("Nhập số điện thoại khách.");
+        else if (!PhoneNumberRules.IsValidContactPhone(request.GuestPhone))
+            errors.Add("Số điện thoại khách không hợp lệ (số di động hoặc cố định Việt Nam).");
+
+        if (request.PlayDate < today)
+            errors.Add("Không đặt được ngày trong quá khứ.");
+        else if (request.PlayDate > today.AddDays(MaxDaysAhead))
+            errors.Add($"Chỉ hỗ trợ đặt sân tại quầy trước tối đa {MaxDaysAhead} ngày.");
+
+        if (request.PaymentMethodId <= 0)
+            errors.Add("Vui lòng chọn phương thức thanh toán (tiền mặt hoặc chuyển khoản).");
+
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
     }
 }

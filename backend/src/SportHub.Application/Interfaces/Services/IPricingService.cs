@@ -12,5 +12,6 @@ public interface IPricingService
         int sportId,
         DateOnly effectiveFrom,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TimeSlotResponse>> GetTimeSlotsAsync();
     Task UpsertPricePolicyAsync(UpsertPricePolicyRequest request);
 }

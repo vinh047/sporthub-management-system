@@ -181,7 +181,6 @@ public sealed class PaymentServiceTests
             FacilityId = facility.Id,
             SportId = sport.Id,
             CourtName = "Test court",
-            CourtType = CourtType.Indoor,
             Facility = facility,
             Sport = sport
         };

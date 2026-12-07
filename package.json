@@ -8,7 +8,7 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail --names backend,frontend --prefix-colors blue,green \"pnpm backend:dev\" \"pnpm frontend:dev\"",
+    "dev": "concurrently --kill-others-on-fail --names backend,frontend --prefix-colors blue,green \"pnpm dev:backend\" \"pnpm dev:frontend\"",
     "dev:backend": "dotnet run --project backend/src/SportHub.API/SportHub.API.csproj",
     "build:backend": "dotnet build backend/SportHub.slnx",
     "test:backend": "dotnet test backend/tests/SportHub.Tests/SportHub.Tests.csproj",

@@ -1,6 +1,5 @@
-
 import { Toaster } from 'react-hot-toast';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { ProtectedRoute } from './utils/authGuard';
 import { homePathFor } from './utils/roleHome';
@@ -12,9 +11,7 @@ import HomePage from './page/user/HomePage';
 import PublicFacilitiesPage from './page/user/PublicFacilitiesPage';
 import SocialSessionDetailPage from './page/user/SocialSessionDetailPage';
 import SocialSessionsPage from './page/user/SocialSessionsPage';
-import TournamentHubPage, {
-    LegacyMyTournamentsRedirect,
-} from './page/user/TournamentHubPage';
+import TournamentHubPage, { LegacyMyTournamentsRedirect } from './page/user/TournamentHubPage';
 import VouchersPage from './page/user/VouchersPage';
 import ForgotPasswordPage from './page/auth/ForgotPasswordPage';
 
@@ -34,6 +31,7 @@ import AdminLayout from './layouts/AdminLayout';
 import AdminHomePage from './page/admin/AdminHomePage';
 import AuditLogsPage from './page/admin/AuditLogsPage';
 import AdminTournamentsPage from './page/admin/AdminTournamentsPage';
+import CourtsPage from './page/admin/CourtsPage';
 import FacilitiesPage from './page/admin/FacilitiesPage';
 import MaintenancePage from './page/admin/MaintenancePage';
 import NotificationTemplatesPage from './page/admin/NotificationTemplatesPage';
@@ -44,8 +42,10 @@ import PromotionsPage from './page/admin/PromotionsPage';
 import ReceptionPage from './page/admin/ReceptionPage';
 import ReportsPage from './page/admin/ReportsPage';
 import SocialManagePage from './page/admin/SocialManagePage';
+import SportsPage from './page/admin/SportsPage';
 import StaffHomePage from './page/admin/StaffHomePage';
 import StaffManagementPage from './page/admin/StaffManagementPage';
+import StaffSchedulePage from './page/admin/StaffSchedulePage';
 import SystemSettingsPage from './page/admin/SystemSettingsPage';
 
 // Components
@@ -55,230 +55,233 @@ import ReceptionOrderModal from './components/ReceptionOrderModal';
 import SignalRListener from './components/SignalRListener';
 
 function HomeRoute() {
-    const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
+  const location = useLocation();
 
-    if (isAuthenticated && user) {
-        return <Navigate to={homePathFor(user.role)} replace />;
-    }
+  if (isAuthenticated && user) {
+    return <Navigate to={`${homePathFor(user.role)}${location.search}${location.hash}`} replace />;
+  }
 
-    return <HomePage />;
+  return <Navigate to={`/home${location.search}${location.hash}`} replace />;
 }
 
 function App() {
-    return (
-        <BrowserRouter>
-        <Toaster
-                position= "top-center"
-    toastOptions = {{
-        style: {
+  return (
+    <BrowserRouter>
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          style: {
             background: 'var(--bg-secondary)',
-                color: 'var(--text-primary)',
-                    border: '1px solid var(--border-light)',
-                    },
-    }
-}
-            />
+            color: 'var(--text-primary)',
+            border: '1px solid var(--border-light)',
+          },
+        }}
+      />
 
-{/* SignalR và tải quyền nhân viên */ }
-<SignalRListener />
-    < PermissionLoader />
+      {/* SignalR và tải quyền nhân viên */}
+      <SignalRListener />
+      <PermissionLoader />
 
-    <Routes>
-    {/* ================= PUBLIC ROUTES ================= */ }
-    < Route path = "/" element = {< HomeRoute />} />
-        < Route path = "/facilities" element = {< PublicFacilitiesPage />} />
-        < Route path = "/social" element = {< SocialSessionsPage />} />
-            < Route path = "/social/:id" element = {< SocialSessionDetailPage />} />
-                < Route path = "/tournaments" element = {< TournamentHubPage />} />
-                    < Route path = "/vouchers" element = {< VouchersPage />} />
-                        < Route path = "/login" element = {< LoginPage audience="player" />} />
-                            < Route path = "/forgot-password" element = {< ForgotPasswordPage />} />
-                            < Route path = "/staff/login" element = {< LoginPage audience="staff" />} />
-                            < Route path = "/admin/login" element = {< LoginPage audience="staff" />} />
-                            < Route path = "/register" element = {< RegisterPage />} />
+      <Routes>
+        {/* ================= PUBLIC ROUTES ================= */}
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/home" element={<HomePage />} />
+        <Route path="/facilities" element={<PublicFacilitiesPage />} />
+        <Route path="/social" element={<SocialSessionsPage />} />
+        <Route path="/social/:id" element={<SocialSessionDetailPage />} />
+        <Route path="/tournaments" element={<TournamentHubPage />} />
+        <Route path="/vouchers" element={<VouchersPage />} />
+        <Route path="/login" element={<LoginPage audience="player" />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/staff/login" element={<LoginPage audience="staff" />} />
+        <Route path="/admin/login" element={<LoginPage audience="staff" />} />
+        <Route path="/register" element={<RegisterPage />} />
 
-{/* ================= PLAYER ROUTES ================= */ }
-<Route
-                    path="/player"
-element = {
-                        < ProtectedRoute allowedRoles = { ['PLAYER']} >
-    <PlayerLayout />
-    </ProtectedRoute>
-                    }
-                >
-    <Route index element = {< PlayerHomePage />} />
+        {/* ================= PLAYER ROUTES ================= */}
+        <Route
+          path="/player"
+          element={
+            <ProtectedRoute allowedRoles={['PLAYER']}>
+              <PlayerLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<PlayerHomePage />} />
 
-        < Route path = "booking" element = {< BookingPage />} />
-            < Route path = "my-bookings" element = {< MyBookingsPage />} />
+          <Route path="booking" element={<BookingPage />} />
+          <Route path="my-bookings" element={<MyBookingsPage />} />
 
-{/* Player Profile */ }
-<Route path="profile" element = {< ProfilePage />} />
-    < Route path = "profile/skills" element = {< PlayerSkillsPage />} />
-        < Route path = "profile/security" element = {< ChangePasswordPage />} />
+          {/* Player Profile */}
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="profile/skills" element={<PlayerSkillsPage />} />
+          <Route path="profile/security" element={<ChangePasswordPage />} />
 
-{/* Vouchers */ }
-<Route path="vouchers" element = {< VouchersPage />} />
+          {/* Vouchers */}
+          <Route path="vouchers" element={<VouchersPage />} />
 
-{/* Tournaments */ }
-<Route path="tournaments" element = {< TournamentHubPage />} />
-    < Route
-path = "my-tournaments"
-element = {< LegacyMyTournamentsRedirect />}
-                    />
+          {/* Tournaments */}
+          <Route path="tournaments" element={<TournamentHubPage />} />
+          <Route path="my-tournaments" element={<LegacyMyTournamentsRedirect />} />
 
-{/* Social Sessions */ }
-<Route path="social" element = {< SocialSessionsPage />} />
-    < Route path = "social/:id" element = {< SocialSessionDetailPage />} />
-        < Route path = "social-tickets" element = {< SocialTicketsPage />} />
+          {/* Social Sessions */}
+          <Route path="social" element={<SocialSessionsPage />} />
+          <Route path="social/:id" element={<SocialSessionDetailPage />} />
+          <Route path="social-tickets" element={<SocialTicketsPage />} />
 
-{/* Player Rating */ }
-<Route path="rating" element = {< PlayerRatingPage />} />
-    </Route>
+          {/* Player Rating */}
+          <Route path="rating" element={<PlayerRatingPage />} />
+        </Route>
 
-{/* ================= STAFF ROUTES ================= */ }
-<Route
-    path="/staff"
-element = {
-        < ProtectedRoute allowedRoles = { ['STAFF', 'ADMIN']} >
-    <AdminLayout area="staff" />
-        </ProtectedRoute>
-    }
->
-    <Route index element = {< StaffHomePage />} />
+        {/* ================= STAFF ROUTES ================= */}
+        <Route
+          path="/staff"
+          element={
+            <ProtectedRoute allowedRoles={['STAFF', 'ADMIN']}>
+              <AdminLayout area="staff" />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<StaffHomePage />} />
 
-        < Route
-path = "reception"
-element = {
-            < PermissionGuard resource = "BOOKING" >
-    <ReceptionPage />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="reception"
+            element={
+              <PermissionGuard resource="BOOKING">
+                <ReceptionPage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "reception/orders/:bookingId"
-element = {
-            < PermissionGuard resource = "BOOKING" >
-    <ReceptionOrderModal standalone />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="reception/orders/:bookingId"
+            element={
+              <PermissionGuard resource="BOOKING">
+                <ReceptionOrderModal standalone />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "pos"
-element = {
-            < PermissionGuard resource = "POS" >
-        <PosPage />
-        </PermissionGuard>
-        }
-    />
+          <Route
+            path="pos"
+            element={
+              <PermissionGuard resource="POS">
+                <PosPage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "maintenance"
-element = {
-            < PermissionGuard resource = "COURT" >
-    <MaintenancePage />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="schedule"
+            element={
+              <PermissionGuard resource="COURT">
+                <StaffSchedulePage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "social"
-element = {
-            < PermissionGuard resource = "SOCIAL" >
-    <SocialManagePage />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="maintenance"
+            element={
+              <PermissionGuard resource="COURT">
+                <MaintenancePage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "tournaments"
-element = {
-            < PermissionGuard resource = "TOURNAMENT" >
-    <AdminTournamentsPage />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="social"
+            element={
+              <PermissionGuard resource="SOCIAL">
+                <SocialManagePage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "reports"
-element = {
-            < PermissionGuard resource = "REPORT" >
-    <ReportsPage />
-    </PermissionGuard>
-        }
-    />
+          <Route
+            path="tournaments"
+            element={
+              <PermissionGuard resource="TOURNAMENT">
+                <AdminTournamentsPage />
+              </PermissionGuard>
+            }
+          />
 
-    < Route
-path = "players"
-element = {
-            < PermissionGuard resource = "PLAYER" >
-    <PlayerManagementPage />
-    </PermissionGuard>
-        }
-    />
-    </Route>
+          <Route
+            path="reports"
+            element={
+              <PermissionGuard resource="REPORT">
+                <ReportsPage />
+              </PermissionGuard>
+            }
+          />
 
-{/* ================= ADMIN ROUTES ================= */ }
-<Route
-                    path="/admin"
-element = {
-                        < ProtectedRoute allowedRoles = { ['ADMIN']} >
-    <AdminLayout area="admin" />
-        </ProtectedRoute>
-                    }
-                >
-    <Route index element = {< AdminHomePage />} />
+          <Route
+            path="players"
+            element={
+              <PermissionGuard resource="PLAYER">
+                <PlayerManagementPage />
+              </PermissionGuard>
+            }
+          />
+        </Route>
 
-{/* Reception */ }
-<Route path="reception" element = {< ReceptionPage />} />
+        {/* ================= ADMIN ROUTES ================= */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminLayout area="admin" />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<AdminHomePage />} />
 
-    < Route
-path = "reception/orders/:bookingId"
-element = {< ReceptionOrderModal standalone />}
-                    />
+          {/* Reception */}
+          <Route path="reception" element={<ReceptionPage />} />
 
-{/* POS and Maintenance */ }
-<Route path="pos" element = {< PosPage />} />
-    < Route path = "maintenance" element = {< MaintenancePage />} />
+          <Route path="reception/orders/:bookingId" element={<ReceptionOrderModal standalone />} />
 
-{/* Facility Management */ }
-<Route path="facilities" element = {< FacilitiesPage />} />
-    < Route path = "pricing" element = {< PricingPage />} />
-        < Route path = "promotions" element = {< PromotionsPage />} />
-            < Route path = "notifications" element = {< NotificationTemplatesPage />} />
-                < Route path = "settings" element = {< SystemSettingsPage />} />
-                    < Route path = "audit-logs" element = {< AuditLogsPage />} />
+          {/* POS and Maintenance */}
+          <Route path="pos" element={<PosPage />} />
+          <Route path="maintenance" element={<MaintenancePage />} />
 
-{/* Staff and Player Management */ }
-<Route path="staff" element = {< StaffManagementPage />} />
-    < Route path = "players" element = {< PlayerManagementPage />} />
+          {/* Facility Management */}
+          <Route path="facilities" element={<FacilitiesPage />} />
+          <Route path="courts" element={<CourtsPage />} />
+          <Route path="sports" element={<SportsPage />} />
+          <Route path="pricing" element={<PricingPage />} />
+          <Route path="promotions" element={<PromotionsPage />} />
+          <Route path="notifications" element={<NotificationTemplatesPage />} />
+          <Route path="settings" element={<SystemSettingsPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
 
-{/* Social Management */ }
-<Route path="social" element = {< SocialManagePage />} />
+          {/* Staff and Player Management */}
+          <Route path="staff" element={<StaffManagementPage />} />
+          <Route path="players" element={<PlayerManagementPage />} />
 
-{/* Tournaments */ }
-<Route path="tournaments" element = {< AdminTournamentsPage />} />
+          {/* Social Management */}
+          <Route path="social" element={<SocialManagePage />} />
 
-{/* Reports */ }
-<Route
-                        path="reports"
-element = {
-                            < PermissionGuard resource = "REPORT" action = "READ" >
-    <ReportsPage />
-    </PermissionGuard>
-                        }
-                    />
-    </Route>
+          {/* Tournaments */}
+          <Route path="tournaments" element={<AdminTournamentsPage />} />
 
-{/* ================= 404 ================= */ }
-<Route
-                    path="*"
-element = {< Navigate to = "/" replace />}
-                />
-    </Routes>
+          {/* Reports */}
+          <Route
+            path="reports"
+            element={
+              <PermissionGuard resource="REPORT" action="READ">
+                <ReportsPage />
+              </PermissionGuard>
+            }
+          />
+        </Route>
+
+        {/* ================= 404 ================= */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </BrowserRouter>
-    );
+  );
 }
 
 export default App;

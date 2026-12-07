@@ -28,7 +28,7 @@ public sealed class PlayerRatingService(SportHubDbContext db) : IPlayerRatingSer
             profile.TotalNoShows, skills, reputation);
     }
 
-    public async Task<MatchRatingResultDto> ApplyTournamentMatchAsync(int matchId, CancellationToken ct = default)
+    public async Task<MatchRatingResultDto> ApplyTournamentMatchAsync(int matchId, bool acceptFlagged = false, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var match = await db.TournamentMatches.AsNoTracking().FirstOrDefaultAsync(m => m.Id == matchId, ct)
@@ -54,9 +54,24 @@ public sealed class PlayerRatingService(SportHubDbContext db) : IPlayerRatingSer
         if (profiles.Count != userIds.Length)
             throw new ConflictException("Một hoặc nhiều vận động viên chưa có hồ sơ người chơi.");
 
-        // A completed match can contribute a rating change at most once per athlete.
-        if (await db.SkillRatingHistories.AnyAsync(h => h.TournamentMatchId == matchId, ct))
+        // Một trận chỉ được tính điểm một lần. Bản ghi gắn cờ (Delta 0, chờ kiểm tra) không tính là đã tính điểm,
+        // để Admin có thể chạy lại sau khi xác minh thủ công.
+        var previous = await db.SkillRatingHistories.Where(h => h.TournamentMatchId == matchId)
+            .Select(h => h.ChangeReason).ToListAsync(ct);
+        if (previous.Any(reason => !reason.StartsWith(SkillRatingPolicy.FlaggedReasonPrefix, StringComparison.Ordinal)))
             throw new ConflictException("Trận đấu đã được tính điểm. Không được tính lại.");
+        var firstProcessing = previous.Count == 0;
+        if (!firstProcessing && !acceptFlagged)
+            throw new ConflictException("Trận đấu đang bị gắn cờ chờ kiểm tra. Admin xác nhận bằng acceptFlagged=true để tính điểm.");
+
+        var sets = await db.Set<SportHub.Domain.Entities.Tournament.TournamentMatchSet>().AsNoTracking().Where(x => x.MatchId == matchId)
+            .OrderBy(x => x.SetNumber).Select(x => new { x.Team1Points, x.Team2Points }).ToListAsync(ct);
+        var setScores = sets.Select(x => (x.Team1Points, x.Team2Points)).ToList();
+        var team1Won = match.WinnerTeamId == match.Team1Id;
+        // Admin đã kiểm tra thủ công một trận bị gắn cờ thì được chấp nhận tỉ số và tính điểm.
+        var anomaly = acceptFlagged && !firstProcessing ? null : SkillRatingPolicy.DetectAnomaly(setScores, team1Won);
+        var margin = SkillRatingPolicy.MarginMultiplier(setScores, team1Won);
+        var now = DateTime.UtcNow;
 
         var map = profiles.ToDictionary(p => p.UserId);
         var avg1 = team1Ids.Average(id => map[id].NumericSkillRating);
@@ -68,16 +83,36 @@ public sealed class PlayerRatingService(SportHubDbContext db) : IPlayerRatingSer
             var onTeam1 = team1Ids.Contains(id);
             var won = (onTeam1 ? match.Team1Id : match.Team2Id) == match.WinnerTeamId;
             var old = profile.NumericSkillRating;
-            var updated = SkillRatingPolicy.Calculate(old, onTeam1 ? avg2 : avg1, won);
+
+            // UC25 ngoại lệ: trận bất thường giữ nguyên điểm và gắn cờ kiểm tra thủ công.
+            var updated = anomaly is null
+                ? SkillRatingPolicy.Calculate(old, onTeam1 ? avg2 : avg1, won, margin)
+                : old;
             profile.NumericSkillRating = updated;
             profile.SkillLevel = SkillRatingPolicy.Level(updated);
-            profile.TotalMatchesPlayed++;
+
+            if (firstProcessing)
+            {
+                profile.TotalMatchesPlayed++;
+                // Mục 3.4: hoàn thành 1 trận đấu hợp lệ +2 điểm uy tín (chỉ một lần cho mỗi trận).
+                var oldScore = profile.ReputationScore;
+                ReputationRules.Apply(profile, ReputationRules.CompletedMatchBonus);
+                if (profile.ReputationScore != oldScore)
+                    profile.ReputationHistories.Add(new ReputationHistory
+                    {
+                        UserId = id, ScoreDelta = profile.ReputationScore - oldScore,
+                        Reason = $"Hoàn thành trận giải đấu #{matchId}"
+                    });
+            }
+
             db.SkillRatingHistories.Add(new SkillRatingHistory
             {
                 UserId = id, OldRating = old, NewRating = updated, Delta = updated - old,
                 TournamentMatchId = matchId,
-                ChangeReason = $"Tournament match #{matchId}: {(won ? "Win" : "Loss")}",
-                CreatedAt = DateTime.UtcNow
+                ChangeReason = anomaly is null
+                    ? $"Trận giải #{matchId}: {(won ? "Thắng" : "Thua")} {match.ScoreSummary} (hệ số cách biệt x{margin:0.00})"
+                    : $"{SkillRatingPolicy.FlaggedReasonPrefix} Trận giải #{matchId}: {anomaly} Giữ nguyên điểm.",
+                CreatedAt = now
             });
             changes.Add(new MatchRatingChangeDto(id, old, updated, updated - old, profile.SkillLevel));
         }

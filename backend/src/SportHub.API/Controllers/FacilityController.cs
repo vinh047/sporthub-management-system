@@ -12,18 +12,20 @@ namespace SportHub.API.Controllers;
 public class FacilityController(
     IFacilityService facilityService) : ApiControllerBase
 {
-    // Lấy danh sách cơ sở - công khai
+    // Lấy danh sách cơ sở - công khai; Admin thêm ?includeInactive=true để xem cả cơ sở đã ngừng.
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<BaseResponse<IEnumerable<FacilityResponse>>>> GetAll()
+    public async Task<ActionResult<BaseResponse<IEnumerable<FacilityResponse>>>> GetAll(
+        [FromQuery] bool includeInactive = false)
     {
-        var result = await facilityService.GetAllFacilitiesAsync();
+        var activeOnly = !(includeInactive && User.IsInRole("ADMIN"));
+        var result = await facilityService.GetAllFacilitiesAsync(activeOnly);
 
         return Ok(BaseResponse<IEnumerable<FacilityResponse>>.Ok(result));
     }
 
     // Xem chi tiết cơ sở - công khai
-    [HttpGet("{id}")]
+    [HttpGet("{id:int}")]
     [AllowAnonymous]
     public async Task<ActionResult<BaseResponse<FacilityDetailResponse>>> GetById(
         int id)
@@ -47,7 +49,7 @@ public class FacilityController(
     }
 
     // Chỉ ADMIN được cập nhật cơ sở
-    [HttpPut("{id}")]
+    [HttpPut("{id:int}")]
     [Authorize(Roles = "ADMIN")]
     public async Task<ActionResult<BaseResponse<FacilityResponse>>> Update(
         int id,
@@ -56,5 +58,18 @@ public class FacilityController(
         var result = await facilityService.UpdateFacilityAsync(id, request);
 
         return Ok(BaseResponse<FacilityResponse>.Ok(result));
+    }
+
+    // Ngừng hoạt động / mở lại cơ sở (không xóa vật lý để giữ lịch sử đơn).
+    [HttpPatch("{id:int}/active")]
+    [Authorize(Roles = "ADMIN")]
+    public async Task<ActionResult<BaseResponse>> SetActive(
+        int id,
+        [FromBody] SetFacilityActiveRequest request)
+    {
+        await facilityService.SetFacilityActiveAsync(id, request.IsActive);
+        return Ok(BaseResponse.Ok(request.IsActive
+            ? "Đã mở lại hoạt động cơ sở."
+            : "Đã chuyển cơ sở sang ngừng hoạt động."));
     }
 }

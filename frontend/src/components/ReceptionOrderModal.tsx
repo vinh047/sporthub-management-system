@@ -16,10 +16,12 @@ import type {
   CheckInChannel,
   ReceptionBookingDetail,
   ReceptionBookingSlot,
+  RefundPercent,
 } from '../api/checkInApi';
 import { getErrorMessage } from '../api/errors';
 import { Badge, Button, Dialog, Input, Select } from './ui';
 import { LoadingState } from './shared';
+import { firstError, maxLength, minLength, normalizePhone, required, validatePhone } from '../utils/validation';
 
 interface ReceptionOrderModalProps {
   bookingId?: number | null;
@@ -46,7 +48,7 @@ const STATUS_LABEL: Record<string, string> = {
   Held: 'Đang giữ chỗ (Chờ thu tiền)',
   Confirmed: 'Đã xác nhận',
   Completed: 'Đã Check-out (Hoàn tất)',
-  NoShow: 'Vắng mặt (No-Show)',
+  NoShow: 'Vắng mặt',
   Cancelled: 'Đã hủy',
 };
 
@@ -70,7 +72,10 @@ export default function ReceptionOrderModal({
   const [guestPhone, setGuestPhone] = useState('');
   const [paymentMethodId, setPaymentMethodId] = useState(1);
   const [confirmMode, setConfirmMode] = useState<'none' | 'cancel' | 'noshow'>('none');
+  const [refundPercent, setRefundPercent] = useState<RefundPercent>(0);
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | undefined>();
+  const [customerErrors, setCustomerErrors] = useState<{ name?: string; phone?: string }>({});
 
   const handleClose = () => {
     if (onClose) onClose();
@@ -120,6 +125,8 @@ export default function ReceptionOrderModal({
   };
 
   const runAction = async (key: string, fn: () => Promise<void>) => {
+    // Một thao tác tại một thời điểm: tránh bấm 2 lần gửi trùng yêu cầu
+    if (busy !== null) return;
     setBusy(key);
     try {
       await fn();
@@ -129,12 +136,6 @@ export default function ReceptionOrderModal({
       setBusy(null);
     }
   };
-
-  const handleSlotCheckIn = (slot: ReceptionBookingSlot) =>
-    runAction(`in-${slot.bookingDetailId}`, async () => {
-      await checkInApi.checkIn(slot.bookingDetailId, defaultChannel);
-      sync(await checkInApi.getBookingOrder(resolvedId), `Đã Check-in ${slot.courtName}`);
-    });
 
   const handleUndoSlot = (slot: ReceptionBookingSlot) =>
     runAction(`undo-${slot.bookingDetailId}`, async () => {
@@ -150,8 +151,10 @@ export default function ReceptionOrderModal({
     order && order.bookingStatus === 'Confirmed' && order.checkedInSlots < order.totalSlots;
 
   const openInNewWindow = () => {
+    // Nhân viên không vào được /admin: mở theo khu vực đang đứng
+    const area = window.location.pathname.startsWith('/staff') ? '/staff' : '/admin';
     window.open(
-      `/admin/reception/orders/${resolvedId}`,
+      `${area}/reception/orders/${resolvedId}`,
       `order_${resolvedId}`,
       'width=960,height=780,noopener,noreferrer',
     );
@@ -178,7 +181,7 @@ export default function ReceptionOrderModal({
 
       {/* 1. Khách hàng & Điểm thành viên */}
       <section className="rounded-card border border-border bg-surface-raised p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-foreground">Khách nhận sân</h3>
             <Badge variant="neutral">
@@ -193,36 +196,52 @@ export default function ReceptionOrderModal({
         </div>
 
         {editingCustomer ? (
-          <div className="grid gap-2 sm:grid-cols-3 items-end">
+          <div className="grid items-start gap-2 sm:grid-cols-3">
             <Input
               label="Tên khách"
               value={guestName}
+              maxLength={100}
+              error={customerErrors.name}
               onChange={(e) => setGuestName(e.target.value)}
             />
             <Input
               label="Số điện thoại"
+              type="tel"
+              inputMode="tel"
+              maxLength={15}
               value={guestPhone}
+              error={customerErrors.phone}
               onChange={(e) => setGuestPhone(e.target.value)}
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2 sm:mt-7">
               <Button
                 type="button"
                 size="sm"
                 loading={busy === 'save-cust'}
-                onClick={() =>
-                  runAction('save-cust', async () => {
+                onClick={() => {
+                  const errs = {
+                    name: firstError(required(guestName, 'tên khách'), minLength(guestName, 2, 'Tên khách'), maxLength(guestName, 100, 'Tên khách')),
+                    // SĐT cũ không đổi thì không ép định dạng mới
+                    phone:
+                      guestPhone.trim() === (order.customerPhone ?? '')
+                        ? undefined
+                        : validatePhone(guestPhone),
+                  };
+                  setCustomerErrors(errs);
+                  if (errs.name || errs.phone) return;
+                  void runAction('save-cust', async () => {
                     const u = await checkInApi.updateCustomerInfo(resolvedId, {
                       guestName: guestName.trim(),
-                      guestPhone: guestPhone.trim(),
+                      guestPhone: guestPhone.trim() === (order.customerPhone ?? '') ? guestPhone.trim() : normalizePhone(guestPhone),
                     });
                     setEditingCustomer(false);
                     sync(u, 'Đã cập nhật thông tin khách');
-                  })
-                }
+                  });
+                }}
               >
                 Lưu
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditingCustomer(false)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => { setEditingCustomer(false); setCustomerErrors({}); }}>
                 Hủy
               </Button>
             </div>
@@ -231,7 +250,7 @@ export default function ReceptionOrderModal({
           <div className="grid gap-3 sm:grid-cols-3 text-xs">
             <div className="rounded-control border border-border bg-surface p-3">
               <span className="text-muted">Họ tên</span>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">{order.customerName}</p>
+              <p className="mt-0.5 break-words text-sm font-semibold text-foreground">{order.customerName}</p>
             </div>
             <div className="rounded-control border border-border bg-surface p-3">
               <span className="text-muted">Số điện thoại</span>
@@ -264,7 +283,7 @@ export default function ReceptionOrderModal({
               <p className="font-semibold text-foreground">{order.playerProfile.reputationScore}/100</p>
             </div>
             <div>
-              <span className="text-muted">Số trận / No-Show</span>
+              <span className="text-muted">Số trận / vắng mặt</span>
               <p className="font-semibold text-foreground">
                 {order.playerProfile.totalMatchesPlayed} trận · {order.playerProfile.totalNoShows} vắng
               </p>
@@ -275,7 +294,7 @@ export default function ReceptionOrderModal({
 
       {/* 2. Danh sách Ca sân & Check-in */}
       <section className="rounded-card border border-border bg-surface-raised p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-foreground">
             Khung giờ sân ({order.checkedInSlots}/{order.totalSlots} đã Check-in)
           </h3>
@@ -298,8 +317,8 @@ export default function ReceptionOrderModal({
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-control border border-border">
-          <table className="w-full text-xs">
+        <div className="scroll-x rounded-control border border-border">
+          <table className="w-full min-w-[560px] text-xs">
             <thead className="bg-surface text-left uppercase text-muted">
               <tr>
                 <th className="px-3 py-2.5 font-semibold">Sân</th>
@@ -331,20 +350,10 @@ export default function ReceptionOrderModal({
                         Đã vào lúc {toDateTime(slot.checkInAt)}
                       </span>
                     ) : (
-                      <span className="text-muted">Chưa nhận sân</span>
+                      <span className="text-muted">Chờ Check-in theo đơn</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    {!slot.checkedIn && order.bookingStatus === 'Confirmed' && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        loading={busy === `in-${slot.bookingDetailId}`}
-                        onClick={() => handleSlotCheckIn(slot)}
-                      >
-                        Check-in
-                      </Button>
-                    )}
                     {slot.checkedIn && order.bookingStatus !== 'Completed' && (
                       <Button
                         type="button"
@@ -366,7 +375,7 @@ export default function ReceptionOrderModal({
 
       {/* 3. Thanh toán */}
       <section className="rounded-card border border-border bg-surface-raised p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-foreground">Thanh toán</h3>
           <Badge variant={order.remainingAmount === 0 ? 'primary' : 'neutral'}>
             {order.remainingAmount === 0
@@ -375,7 +384,7 @@ export default function ReceptionOrderModal({
           </Badge>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 gap-3 text-xs min-[420px]:grid-cols-3">
           <div className="rounded-control border border-border bg-surface p-3">
             <span className="text-muted">Tổng tiền đơn</span>
             <p className="mt-0.5 text-sm font-semibold text-foreground">{fmtVnd(order.finalAmount)}</p>
@@ -426,13 +435,34 @@ export default function ReceptionOrderModal({
             label={
               confirmMode === 'cancel'
                 ? 'Lý do hủy đơn tại quầy *'
-                : 'Xác nhận khách vắng mặt (No-Show) – trừ 10 điểm uy tín & mở lại sân'
+                : 'Xác nhận khách vắng mặt – trừ 10 điểm uy tín & mở lại sân'
             }
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            error={reasonError}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setReasonError(undefined);
+            }}
             placeholder={confirmMode === 'cancel' ? 'Nhập lý do hủy...' : 'Ghi chú (tùy chọn)...'}
           />
-          <div className="flex justify-end gap-2">
+          {confirmMode === 'cancel' && order.paidAmount > 0 && (
+            <div className="space-y-1">
+              <Select
+                label="Hoàn tiền cho khách"
+                value={refundPercent}
+                onChange={(e) => setRefundPercent(Number(e.target.value) as RefundPercent)}
+              >
+                <option value={0}>Không hoàn (0%)</option>
+                <option value={50}>Hoàn 50%</option>
+                <option value={100}>Hoàn 100%</option>
+              </Select>
+              <p className="text-xs text-muted">
+                Khách đã trả {fmtVnd(order.paidAmount)} · dự kiến hoàn {fmtVnd(Math.round((order.paidAmount * refundPercent) / 100))}. Nhân viên hoàn tiền thủ công cho khách.
+              </p>
+            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="outline"
@@ -440,6 +470,8 @@ export default function ReceptionOrderModal({
               onClick={() => {
                 setConfirmMode('none');
                 setReason('');
+                setReasonError(undefined);
+                setRefundPercent(0);
               }}
             >
               Đóng
@@ -448,24 +480,33 @@ export default function ReceptionOrderModal({
               type="button"
               size="sm"
               loading={busy === 'confirm-act'}
-              onClick={() =>
-                runAction('confirm-act', async () => {
+              onClick={() => {
+                if (confirmMode === 'cancel') {
+                  const err = firstError(required(reason, 'lý do hủy'), minLength(reason, 3, 'Lý do hủy'));
+                  setReasonError(err);
+                  if (err) return;
+                }
+                void runAction('confirm-act', async () => {
                   if (confirmMode === 'cancel') {
-                    if (reason.trim().length < 3) {
-                      toast.error('Nhập lý do hủy tối thiểu 3 ký tự');
-                      return;
-                    }
-                    sync(await checkInApi.cancelAtCounter(resolvedId, reason.trim()), 'Đã hủy đơn');
+                    sync(
+                      await checkInApi.cancelAtCounter(
+                        resolvedId,
+                        reason.trim(),
+                        order.paidAmount > 0 ? refundPercent : undefined,
+                      ),
+                      'Đã hủy đơn',
+                    );
                   } else {
                     sync(
                       await checkInApi.markNoShow(resolvedId, reason.trim() || undefined),
-                      'Đã đánh dấu No-Show',
+                      'Đã đánh dấu khách vắng mặt',
                     );
                   }
                   setConfirmMode('none');
                   setReason('');
-                })
-              }
+                  setRefundPercent(0);
+                });
+              }}
             >
               Xác nhận
             </Button>
@@ -475,10 +516,10 @@ export default function ReceptionOrderModal({
 
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!isTerminal && order.checkedInSlots === 0 && (
             <Button type="button" variant="outline" size="sm" onClick={() => setConfirmMode('noshow')}>
-              <UserX size={14} /> Báo No-Show
+              <UserX size={14} /> Báo vắng mặt
             </Button>
           )}
           {!isTerminal && (
@@ -488,10 +529,11 @@ export default function ReceptionOrderModal({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           {!isTerminal && (
             <Button
               type="button"
+              className="w-full sm:w-auto"
               loading={busy === 'checkout'}
               onClick={() =>
                 runAction('checkout', async () => {
@@ -514,10 +556,10 @@ export default function ReceptionOrderModal({
   if (standalone) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
-        <header className="flex items-center justify-between rounded-card border border-border bg-surface-raised p-5">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-primary">SportHub Reception</p>
-            <h1 className="mt-1 text-2xl font-bold text-foreground">Quản lý đơn đặt sân & Check-out</h1>
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface-raised p-4 sm:p-5">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary">SportHub Lễ tân</p>
+            <h1 className="mt-1 text-xl font-bold text-foreground sm:text-2xl">Quản lý đơn đặt sân & Check-out</h1>
           </div>
           <Button variant="outline" onClick={handleClose}>Đóng</Button>
         </header>

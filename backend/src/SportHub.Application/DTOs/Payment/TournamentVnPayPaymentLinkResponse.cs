@@ -6,6 +6,7 @@ public record TournamentVnPayPaymentLinkResponse(
     string TeamName,
     decimal Amount,
     string ReferenceCode,
-    string PaymentUrl,
-    DateTime ExpiresAt
+    string? PaymentUrl,
+    DateTime ExpiresAt,
+    bool PaidByVoucher = false
 );

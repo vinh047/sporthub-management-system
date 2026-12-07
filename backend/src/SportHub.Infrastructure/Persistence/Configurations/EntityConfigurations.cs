@@ -66,7 +66,6 @@ public class CourtConfiguration : IEntityTypeConfiguration<Court>
     public void Configure(EntityTypeBuilder<Court> builder)
     {
         builder.Property(c => c.CourtName).HasMaxLength(50).IsRequired();
-        builder.Property(c => c.CourtType).HasConversion<string>();
     }
 }
 
@@ -106,6 +105,15 @@ public class BookingConfiguration : IEntityTypeConfiguration<Domain.Entities.Boo
             .WithMany()
             .HasForeignKey(b => b.UserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // Mỗi voucher chỉ gắn với tối đa một đơn đặt sân.
+        builder.HasOne(b => b.UserVoucher)
+            .WithMany()
+            .HasForeignKey(b => b.UserVoucherId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(b => b.UserVoucherId)
+            .IsUnique()
+            .HasFilter("[UserVoucherId] IS NOT NULL");
     }
 }
 
@@ -142,6 +150,9 @@ public class SocialParticipantConfiguration : IEntityTypeConfiguration<SportHub.
         builder.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(p => p.Session).WithMany(s => s.Participants).HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Restrict);
         builder.Property(p => p.PaidAmount).HasPrecision(18, 2);
+        builder.Property(p => p.DiscountAmount).HasPrecision(18, 2);
+        builder.HasOne(p => p.UserVoucher).WithMany().HasForeignKey(p => p.UserVoucherId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(p => p.UserVoucherId).IsUnique().HasFilter("[UserVoucherId] IS NOT NULL");
     }
 }
 
@@ -169,6 +180,9 @@ public class TournamentTeamConfiguration : IEntityTypeConfiguration<SportHub.Dom
     public void Configure(EntityTypeBuilder<SportHub.Domain.Entities.Tournament.TournamentTeam> builder)
     {
         builder.HasOne(t => t.Tournament).WithMany(t => t.Teams).HasForeignKey(t => t.TournamentId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(t => t.DiscountAmount).HasPrecision(18, 2);
+        builder.HasOne(t => t.UserVoucher).WithMany().HasForeignKey(t => t.UserVoucherId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(t => t.UserVoucherId).IsUnique().HasFilter("[UserVoucherId] IS NOT NULL");
     }
 }
 

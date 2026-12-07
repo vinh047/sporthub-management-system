@@ -5,6 +5,7 @@ using SportHub.Application.Interfaces.Services;
 using SportHub.Application.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Facility;
+using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Tournament;
 using SportHub.Domain.Enums;
@@ -109,6 +110,76 @@ public sealed class TournamentPaymentServiceTests
         Assert.Equal(20000000, gateway.Amount);
         Assert.Single(db.PaymentTransactions);
         Assert.Null((await db.PaymentTransactions.SingleAsync()).BookingId);
+    }
+
+    [Fact]
+    public async Task Tournament_checkout_auto_applies_best_voucher_and_releases_it_when_customer_switches()
+    {
+        using var db = await CreateDatabaseAsync();
+        var now = DateTime.UtcNow;
+        var flat = new Promotion
+        {
+            Id = 1, PromoCode = "FLAT20K", Title = "Giảm 20.000đ", DiscountType = "FixedAmount",
+            DiscountValue = 20_000m, MinOrderAmount = 0, UsageLimitPerUser = 1,
+            StartDate = now.AddDays(-1), EndDate = now.AddDays(10), IsActive = true
+        };
+        var percentage = new Promotion
+        {
+            Id = 2, PromoCode = "SAVE30", Title = "Giảm 30%", DiscountType = "Percentage",
+            DiscountValue = 30m, MinOrderAmount = 0, UsageLimitPerUser = 1,
+            StartDate = now.AddDays(-1), EndDate = now.AddDays(10), IsActive = true
+        };
+        db.AddRange(flat, percentage,
+            new UserVoucher { Id = 11, UserId = 1, Promotion = flat },
+            new UserVoucher { Id = 12, UserId = 1, Promotion = percentage });
+        await db.SaveChangesAsync();
+
+        using var uow = new UnitOfWork(db);
+        var gateway = new Gateway();
+        var promotions = new PromotionService(uow);
+        var service = new TournamentPaymentService(uow, gateway, promotions);
+        var best = await service.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1");
+
+        Assert.Equal(140_000m, best.Amount);
+        Assert.Equal(14_000_000, gateway.Amount);
+        Assert.Equal(12, (await db.TournamentTeams.SingleAsync()).UserVoucherId);
+
+        var failed = Parameters(best.ReferenceCode);
+        failed["vnp_Amount"] = "14000000";
+        failed["vnp_ResponseCode"] = "24";
+        await service.ProcessVnPayIpnAsync(failed);
+        var switched = await service.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1", userVoucherId: 11);
+
+        Assert.Equal(180_000m, switched.Amount);
+        Assert.Equal(11, (await db.TournamentTeams.SingleAsync()).UserVoucherId);
+        Assert.False((await db.UserVouchers.SingleAsync(voucher => voucher.Id == 12)).IsUsed);
+        Assert.True((await db.UserVouchers.SingleAsync(voucher => voucher.Id == 11)).IsUsed);
+    }
+
+    [Fact]
+    public async Task Tournament_fee_fully_covered_by_voucher_requires_no_vnpay_transaction()
+    {
+        using var db = await CreateDatabaseAsync();
+        var promotion = new Promotion
+        {
+            Id = 1, PromoCode = "FULL", Title = "Miễn lệ phí", DiscountType = "FixedAmount",
+            DiscountValue = 200_000m, MinOrderAmount = 0, UsageLimitPerUser = 1,
+            StartDate = DateTime.UtcNow.AddDays(-1), EndDate = DateTime.UtcNow.AddDays(10), IsActive = true
+        };
+        db.AddRange(promotion, new UserVoucher { Id = 11, UserId = 1, Promotion = promotion });
+        await db.SaveChangesAsync();
+
+        using var uow = new UnitOfWork(db);
+        var service = new TournamentPaymentService(uow, new Gateway(), new PromotionService(uow));
+        var result = await service.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1", userVoucherId: 11);
+
+        Assert.True(result.PaidByVoucher);
+        Assert.Null(result.PaymentUrl);
+        Assert.Empty(db.PaymentTransactions);
+        var status = await service.GetPaymentStatusAsync(1, 1, 1);
+        Assert.NotNull(status);
+        Assert.True(status.PaidByVoucher);
+        Assert.Equal("Approved", status.TeamStatus);
     }
 
     [Fact]

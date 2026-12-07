@@ -333,6 +333,10 @@ namespace SportHub.Infrastructure.Migrations
                     b.Property<DateTime?>("HoldExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("TierDiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -343,6 +347,9 @@ namespace SportHub.Infrastructure.Migrations
                     b.Property<int?>("UserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UserVoucherId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BookingCode")
@@ -351,6 +358,10 @@ namespace SportHub.Infrastructure.Migrations
                     b.HasIndex("CreatedByStaffId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserVoucherId")
+                        .IsUnique()
+                        .HasFilter("[UserVoucherId] IS NOT NULL");
 
                     b.ToTable("Bookings");
                 });
@@ -508,10 +519,6 @@ namespace SportHub.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("CourtType")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -1252,6 +1259,10 @@ namespace SportHub.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("PaidAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -1269,11 +1280,18 @@ namespace SportHub.Infrastructure.Migrations
                     b.Property<int>("UserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UserVoucherId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("SessionId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserVoucherId")
+                        .IsUnique()
+                        .HasFilter("[UserVoucherId] IS NOT NULL");
 
                     b.ToTable("SocialParticipants");
                 });
@@ -1624,6 +1642,10 @@ namespace SportHub.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime>("RegistrationDate")
                         .HasColumnType("datetime2");
 
@@ -1641,9 +1663,16 @@ namespace SportHub.Infrastructure.Migrations
                     b.Property<int>("TournamentId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UserVoucherId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TournamentId");
+
+                    b.HasIndex("UserVoucherId")
+                        .IsUnique()
+                        .HasFilter("[UserVoucherId] IS NOT NULL");
 
                     b.ToTable("TournamentTeams");
                 });
@@ -1751,9 +1780,16 @@ namespace SportHub.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SportHub.Domain.Entities.Loyalty.UserVoucher", "UserVoucher")
+                        .WithMany()
+                        .HasForeignKey("UserVoucherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("CreatedByStaff");
 
                     b.Navigation("User");
+
+                    b.Navigation("UserVoucher");
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Booking.BookingCancellation", b =>
@@ -2078,9 +2114,16 @@ namespace SportHub.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("SportHub.Domain.Entities.Loyalty.UserVoucher", "UserVoucher")
+                        .WithMany()
+                        .HasForeignKey("UserVoucherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Session");
 
                     b.Navigation("User");
+
+                    b.Navigation("UserVoucher");
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Social.SocialSession", b =>
@@ -2244,7 +2287,14 @@ namespace SportHub.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("SportHub.Domain.Entities.Loyalty.UserVoucher", "UserVoucher")
+                        .WithMany()
+                        .HasForeignKey("UserVoucherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Tournament");
+
+                    b.Navigation("UserVoucher");
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Auth.Permission", b =>

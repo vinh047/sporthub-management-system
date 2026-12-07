@@ -15,15 +15,6 @@ public record LoginRequest(
     string Password
 );
 
-public record UpdateSportProfileRequest(
-    List<SportPreference> Sports
-);
-
-public record SportPreference(
-    int SportId,
-    string SkillLevel   // Beginner, Intermediate, Advanced, Professional
-);
-
 // --- Response ---
 
 public record AuthResponse(

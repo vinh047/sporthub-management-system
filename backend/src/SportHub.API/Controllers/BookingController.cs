@@ -3,30 +3,25 @@ using Microsoft.AspNetCore.Mvc;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Booking;
 using SportHub.Application.Interfaces.Services;
-using SportHub.Domain.Exceptions;
 
 namespace SportHub.API.Controllers;
 
 [Route("api/[controller]")]
 public class BookingController(IBookingService bookingService, IPaymentService paymentService) : ApiControllerBase
 {
-    /// <summary>Giữ chỗ 10 phút (hỗ trợ cả Player đăng nhập và Khách vãng lai)</summary>
+    /// <summary>
+    /// Giữ chỗ 10 phút cho người chơi đã đăng nhập (UC08). Khách vãng lai đặt qua POS tại quầy.
+    /// </summary>
     [HttpPost("hold")]
+    [Authorize(Roles = "PLAYER")]
     public async Task<ActionResult<BaseResponse<BookingResponse>>> Hold([FromBody] HoldSlotRequest request)
     {
-        var userId = CurrentUserId;
-
-        if (userId is null && (string.IsNullOrWhiteSpace(request.GuestName) || string.IsNullOrWhiteSpace(request.GuestPhone)))
-        {
-            throw new ValidationException(["Vui lòng đăng nhập hoặc cung cấp họ tên và số điện thoại để giữ chỗ."]);
-        }
-
-        var result = await bookingService.HoldSlotAsync(request, userId);
+        var result = await bookingService.HoldSlotAsync(request, RequiredUserId);
         return StatusCode(201, BaseResponse<BookingResponse>.Ok(result, "Giữ chỗ thành công. Thanh toán trong 10 phút."));
     }
 
     /// <summary>Hủy đơn đặt sân</summary>
-    [HttpPost("{id}/cancel")]
+    [HttpPost("{id:int}/cancel")]
     [Authorize]
     public async Task<ActionResult<BaseResponse<BookingPaymentStatusResponse>>> Cancel(
         int id,
@@ -57,7 +52,7 @@ public class BookingController(IBookingService bookingService, IPaymentService p
     }
 
     /// <summary>Chi tiết đơn đặt sân</summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:int}")]
     [Authorize]
     public async Task<ActionResult<BaseResponse<BookingDetailResponse>>> GetDetail(int id)
     {

@@ -41,13 +41,19 @@ export function useTournamentPayment(tournamentId: number, teamId: number) {
     };
   }, [tournamentId, teamId, refreshKey]);
 
-  const pay = async () => {
+  const pay = async (userVoucherId?: number | null) => {
     if (submitting.current || !loaded) return;
     submitting.current = true;
     setPaying(true);
     setError(null);
     try {
-      const result = await tournamentApi.createVnPayPayment(tournamentId, teamId);
+      const result = await tournamentApi.createVnPayPayment(tournamentId, teamId, userVoucherId);
+      if (result.paidByVoucher || !result.paymentUrl) {
+        submitting.current = false;
+        setPaying(false);
+        refresh();
+        return;
+      }
       const url = new URL(result.paymentUrl);
       if (url.protocol !== 'https:') throw new Error('Liên kết thanh toán không hợp lệ.');
       window.location.assign(url.href);

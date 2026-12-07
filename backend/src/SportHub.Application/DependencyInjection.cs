@@ -9,6 +9,8 @@ public static class DependencyInjection
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IStaffProfileService, StaffProfileService>();
+        services.AddScoped<IPlayerProfileService, PlayerProfileService>();
         services.AddScoped<IFacilityService, FacilityService>();
         services.AddScoped<ICourtService, CourtService>();
         services.AddScoped<IPricingService, PricingService>();
@@ -20,8 +22,8 @@ public static class DependencyInjection
         services.AddScoped<IPosService, PosService>();
         services.AddScoped<ITournamentService, TournamentService>();
         services.AddScoped<ITournamentBracketService, TournamentBracketService>();
-        services.AddScoped<IMatchRoomService, MatchRoomService>();
         services.AddScoped<IReputationService, ReputationService>();
+        services.AddScoped<IBookingNoShowService, BookingNoShowService>();
         services.AddScoped<ILoyaltyService, LoyaltyService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ISystemSettingService, SystemSettingService>();
@@ -32,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IStaffPermissionService, StaffPermissionService>();
         services.AddScoped<ISocialSessionService, SocialSessionService>();
         services.AddScoped<ISocialTicketService, SocialTicketService>();
+        services.AddScoped<ISocialVnPayPaymentService, SocialVnPayPaymentService>();
 
         return services;
     }

@@ -19,6 +19,8 @@ export interface TournamentTeamDto {
   status: string;
   registrationDate: string;
   athletes: TournamentAthleteDto[];
+  discountAmount?: number;
+  userVoucherId?: number | null;
 }
 
 export interface TournamentMatchDto {
@@ -89,8 +91,9 @@ export interface TournamentPaymentLink {
   teamName: string;
   amount: number;
   referenceCode: string;
-  paymentUrl: string;
+  paymentUrl: string | null;
   expiresAt: string;
+  paidByVoucher: boolean;
 }
 
 export interface TournamentFeePayment {
@@ -107,6 +110,7 @@ export interface TournamentFeePayment {
   paymentUrl: string | null;
   createdAt: string;
   processedAt: string | null;
+  paidByVoucher: boolean;
 }
 
 export const tournamentApi = {
@@ -115,9 +119,13 @@ export const tournamentApi = {
       .get<ApiResponse<TournamentDetailDto[]>>('/tournaments/mine', { signal })
       .then((res) => res.data.data ?? []),
 
-  createVnPayPayment: (tournamentId: number, teamId: number) =>
+  createVnPayPayment: (tournamentId: number, teamId: number, userVoucherId?: number | null) =>
     axiosInstance
-      .post<ApiResponse<TournamentPaymentLink>>(`/payment/tournaments/${tournamentId}/teams/${teamId}/vnpay`)
+      .post<ApiResponse<TournamentPaymentLink>>(
+        `/payment/tournaments/${tournamentId}/teams/${teamId}/vnpay`,
+        null,
+        userVoucherId == null ? undefined : { params: { userVoucherId } },
+      )
       .then((res) => res.data.data!),
 
   getPaymentStatus: (tournamentId: number, teamId: number, signal?: AbortSignal) =>

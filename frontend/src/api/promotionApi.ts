@@ -16,12 +16,26 @@ export interface Promotion {
   endDate: string;
   isOffPeakOnly: boolean;
   isActive: boolean;
+  usedCount?: number;
 }
 
 export interface PromotionDiscount {
   promoCode: string;
   discountAmount: number;
   finalAmount: number;
+  tierDiscountAmount?: number;
+  totalAmount?: number;
+  userVoucherId?: number | null;
+}
+
+export interface EligibleVoucher {
+  userVoucherId: number;
+  promoCode: string;
+  title: string;
+  discountAmount: number;
+  finalAmount: number;
+  expiresAt: string;
+  isApplied: boolean;
 }
 
 export interface UserVoucher {
@@ -59,8 +73,21 @@ export const promotionApi = {
   validate: (body: { promoCode: string; orderAmount: number; isOffPeak: boolean }) =>
     requestData(axiosInstance.post<ApiResponse<PromotionDiscount>>('/promotion/validate', body)),
   getWallet: () => requestData(axiosInstance.get<ApiResponse<UserVoucher[]>>('/promotion/wallet')),
+  getEligibleForBooking: (bookingId: number) =>
+    requestData(axiosInstance.get<ApiResponse<EligibleVoucher[]>>('/promotion/eligible', { params: { bookingId } })),
+  getEligibleForAmount: (orderAmount: number, isOffPeak = false) =>
+    requestData(axiosInstance.post<ApiResponse<EligibleVoucher[]>>('/promotion/eligible-amount', { orderAmount, isOffPeak })),
+  autoApplyBest: (bookingId: number) =>
+    requestData(axiosInstance.post<ApiResponse<PromotionDiscount | null>>('/promotion/auto-apply', { bookingId })),
   claim: (promotionId: number) =>
     requestData(axiosInstance.post<ApiResponse<UserVoucher>>(`/promotion/${promotionId}/claim`)),
+  applyCode: (body: { bookingId: number; promoCode: string }) =>
+    requestData(axiosInstance.post<ApiResponse<PromotionDiscount>>('/promotion/apply-code', body)),
+  getAll: () => requestData(axiosInstance.get<ApiResponse<Promotion[]>>('/promotion')),
+  update: (id: number, body: CreatePromotionRequest & { isActive: boolean }) =>
+    requestData(axiosInstance.put<ApiResponse<Promotion>>(`/promotion/${id}`, body)),
+  setActive: (id: number, isActive: boolean) =>
+    requestData(axiosInstance.patch<ApiResponse<Promotion>>(`/promotion/${id}/active`, { isActive })),
   redeem: (body: { userVoucherId: number; bookingId: number }) =>
     requestData(axiosInstance.post<ApiResponse<PromotionDiscount>>('/promotion/redeem', body)),
 };

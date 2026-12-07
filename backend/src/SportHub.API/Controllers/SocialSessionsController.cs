@@ -11,6 +11,12 @@ namespace SportHub.API.Controllers;
 public class SocialSessionsController(
     ISocialSessionService service) : ApiControllerBase
 {
+    [HttpGet("time-slots")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("SOCIAL")]
+    public async Task<IActionResult> GetTimeSlots()
+        => Ok(await service.GetTimeSlotsAsync(RequiredUserId));
+
     [HttpGet]
     public async Task<IActionResult> GetAll(
         [FromQuery] int? sportId,
