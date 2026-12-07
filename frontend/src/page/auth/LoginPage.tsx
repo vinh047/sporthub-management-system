@@ -106,17 +106,38 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         </button>
 
-        {isPlayerPortal ? (
-          <p className="text-center text-sm text-gray-500">
-            Chưa có tài khoản?{' '}
-            <Link to="/register" className="font-semibold text-red-700 hover:text-red-800">Đăng ký ngay</Link>
-          </p>
-        ) : (
-          <p className="text-center text-sm text-gray-500">
-            Bạn là người chơi?{' '}
-            <Link to="/login" className="font-semibold text-red-700 hover:text-red-800">Đăng nhập người chơi</Link>
-          </p>
-        )}
+{
+    isPlayerPortal ? (
+        <div className= "space-y-3 text-center" >
+        <p className="text-sm text-gray-500" >
+            Chưa có tài khoản ? { ' '}
+                < Link
+        to = "/register"
+    className = "font-semibold text-red-700 hover:text-red-800"
+        >
+        Đăng ký ngay
+            </Link>
+            </p>
+
+            < Link
+    to = "/forgot-password"
+    className = "block text-sm font-semibold text-red-700 hover:text-red-800"
+        >
+        Quên mật khẩu ?
+            </Link>
+            </div>
+) : (
+        <p className= "text-center text-sm text-gray-500" >
+        Bạn là người chơi ? { ' '}
+            < Link
+      to = "/login"
+    className = "font-semibold text-red-700 hover:text-red-800"
+        >
+        Đăng nhập người chơi
+            </Link>
+            </p>
+)
+}
       </form>
     </AuthShell>
   );

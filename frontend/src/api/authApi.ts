@@ -7,6 +7,7 @@ export interface RegisterRequest {
   phoneNumber: string;
   password: string;
   confirmPassword: string;
+  dateOfBirth: string | null;
 }
 
 export interface LoginRequest {
@@ -23,6 +24,17 @@ export interface ChangePasswordRequest {
     currentPassword: string;
     newPassword: string;
     confirmNewPassword: string;
+}
+
+export interface ForgotPasswordRequest {
+  phoneNumber: string;
+}
+
+export interface ResetPasswordRequest {
+  phoneNumber: string;
+  otp: string;
+  newPassword: string;
+  confirmNewPassword: string;
 }
 
 export interface AuthResponse {
@@ -76,4 +88,15 @@ export const authApi = {
       axiosInstance
           .put<ApiResponse<unknown>>('/auth/change-password', data)
           .then((res) => res.data),
+
+  forgotPassword: (data: ForgotPasswordRequest) =>
+      axiosInstance
+          .post<ApiResponse<unknown>>('/auth/forgot-password', data)
+          .then((res) => res.data),
+
+  resetPassword: (data: ResetPasswordRequest) =>
+      axiosInstance
+          .post<ApiResponse<unknown>>('/auth/reset-password', data)
+          .then((res) => res.data),
+
 };

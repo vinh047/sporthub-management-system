@@ -22,6 +22,7 @@ public class SportHubDbContext(DbContextOptions<SportHubDbContext> options) : Db
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<StaffProfile> StaffProfiles => Set<StaffProfile>();
     public DbSet<StaffPermissionOverride> StaffPermissionOverrides => Set<StaffPermissionOverride>();
+    public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
 
     // Facility
     public DbSet<Domain.Entities.Facility.Facility> Facilities => Set<Domain.Entities.Facility.Facility>();

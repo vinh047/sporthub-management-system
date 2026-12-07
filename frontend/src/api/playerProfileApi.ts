@@ -7,6 +7,7 @@ export interface PlayerProfile {
     userId: number;
     fullName: string;
     phoneNumber: string;
+    dateOfBirth: string | null;
     reputationScore: number;
     numericSkillRating: number;
     skillLevel: string;
@@ -19,7 +20,8 @@ export interface PlayerProfile {
 
 // Dữ liệu gửi lên khi cập nhật hồ sơ
 export interface UpdatePlayerProfileRequest {
-    skillLevel?: string | null;
+    skillLevel: string;
+    dateOfBirth: string | null;
 }
 
 export const playerProfileApi = {
@@ -29,7 +31,7 @@ export const playerProfileApi = {
             axiosInstance.get('/PlayerProfiles/me')
         ),
 
-    // Cập nhật trình độ chơi
+    // Cập nhật trình độ và ngày sinh
     updateMyProfile: (data: UpdatePlayerProfileRequest) =>
         requestData<PlayerProfile>(
             axiosInstance.put('/PlayerProfiles/me', data)

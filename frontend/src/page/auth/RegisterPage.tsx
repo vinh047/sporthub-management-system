@@ -126,6 +126,9 @@ export default function RegisterPage() {
         />
         </div>
 
+        < p className = "mt-1 text-xs text-gray-400" >
+            Khai báo ngày sinh để nhận ưu đãi voucher sinh nhật từ SportHub.
+          </p>
                 </div>
 
                 < FormField

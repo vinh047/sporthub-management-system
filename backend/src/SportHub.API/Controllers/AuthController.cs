@@ -74,4 +74,30 @@ public class AuthController(IAuthService authService) : ApiControllerBase
         ));
     }
 
+    // Yêu cầu mã OTP đặt lại mật khẩu
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<ActionResult<BaseResponse>> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request)
+    {
+        await authService.RequestPasswordResetAsync(request);
+
+        return Ok(BaseResponse.Ok(
+            "Nếu tài khoản người chơi tồn tại, mã xác minh sẽ được gửi đến số điện thoại đã đăng ký."
+        ));
+    }
+
+    // Đặt lại mật khẩu bằng OTP
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    public async Task<ActionResult<BaseResponse>> ResetPassword(
+        [FromBody] ResetPasswordRequest request)
+    {
+        await authService.ResetPasswordAsync(request);
+
+        return Ok(BaseResponse.Ok(
+            "Đặt lại mật khẩu thành công!"
+        ));
+    }
+
 }
