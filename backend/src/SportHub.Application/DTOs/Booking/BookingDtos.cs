@@ -54,7 +54,8 @@ public record BookingDetailDto(
     DateOnly PlayDate,
     TimeOnly StartTime,
     TimeOnly EndTime,
-    decimal SlotPrice
+    decimal SlotPrice,
+    string SportName
 );
 
 public record BookingDetailResponse(

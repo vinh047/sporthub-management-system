@@ -35,6 +35,7 @@ export interface BookingDetail {
   courtId: number;
   courtName: string;
   facilityName: string;
+  sportName: string;
   playDate: string;
   startTime: string;
   endTime: string;
@@ -55,6 +56,30 @@ export interface Booking {
   paymentStatus?: string | null;
   refundStatus?: string | null;
   refundAmount?: number | null;
+}
+
+export interface BookingPaymentSummary {
+  id: number;
+  paymentMethod: string;
+  amount: number;
+  status: string;
+  processedAt: string | null;
+}
+
+export interface BookingDetailResponse {
+  id: number;
+  bookingCode: string;
+  status: BookingStatus | string;
+  totalAmount: number;
+  userName: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  details: BookingDetail[];
+  payments: BookingPaymentSummary[];
+  originalAmount: number;
+  discountAmount: number;
+  promoCode: string | null;
+  holdExpiresAt: string | null;
 }
 
 export interface BookingPaymentStatus {
@@ -175,6 +200,11 @@ export const bookingApi = {
 
   getMyBookings: async () => {
     const response = await axiosInstance.get<ApiResponse<Booking[]>>('/booking/my-bookings');
+    return requireData(response.data);
+  },
+
+  getDetail: async (bookingId: number) => {
+    const response = await axiosInstance.get<ApiResponse<BookingDetailResponse>>(`/booking/${bookingId}`);
     return requireData(response.data);
   },
 

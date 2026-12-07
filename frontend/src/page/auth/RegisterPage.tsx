@@ -13,7 +13,6 @@ import { saveSession } from '../../utils/session';
 import {
   firstError,
   hasErrors,
-  maxLength,
   normalizePhone,
   required,
   todayIso,
@@ -26,8 +25,14 @@ import type { FieldErrors } from '../../utils/validation';
 type RegisterField = 'fullName' | 'phoneNumber' | 'password' | 'confirmPassword' | 'dateOfBirth';
 
 function validateRegister(form: Record<RegisterField, string>): FieldErrors<RegisterField> {
+  const fullName = form.fullName.trim();
+
   return {
-    fullName: firstError(required(form.fullName, 'họ và tên'), maxLength(form.fullName, 100, 'Họ và tên')),
+    fullName: firstError(
+      required(form.fullName, 'họ và tên'),
+      fullName.length < 2 || fullName.length > 100 ? 'Họ tên phải từ 2 đến 100 ký tự.' : undefined,
+      /\d/.test(fullName) ? 'Họ tên không được chứa chữ số.' : undefined,
+    ),
     phoneNumber: validatePhone(form.phoneNumber),
     password: validatePassword(form.password),
     confirmPassword: validateConfirmPassword(form.password, form.confirmPassword),
@@ -60,8 +65,16 @@ export default function RegisterPage() {
   }
 
   const update = (field: RegisterField) => (e: ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [field]: e.target.value }));
-    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+    const nextForm = { ...form, [field]: e.target.value };
+    const nextErrors = validateRegister(nextForm);
+    setForm(nextForm);
+    setErrors((prev) => ({
+      ...prev,
+      [field]: nextErrors[field],
+      ...(field === 'password' && nextForm.confirmPassword
+        ? { confirmPassword: nextErrors.confirmPassword }
+        : {}),
+    }));
   };
 
   const handleSubmit = async (e: FormEvent) => {

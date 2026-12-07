@@ -292,7 +292,8 @@ public class BookingService(
                 d.PlayDate,
                 d.TimeSlot?.StartTime ?? new TimeOnly(6, 0),
                 d.TimeSlot?.EndTime ?? new TimeOnly(7, 0),
-                d.SlotPrice))
+                d.SlotPrice,
+                d.Court?.Sport?.SportName ?? string.Empty))
             .ToList();
 
     private static BookingResponse MapToResponse(Booking b)

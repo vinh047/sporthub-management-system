@@ -48,6 +48,11 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{ phone?: string; password?: string }>({});
 
+  const validatePhoneField = (value: string) =>
+    value.trim() ? undefined : 'Vui lòng nhập số điện thoại.';
+  const validatePasswordField = (value: string) =>
+    value ? undefined : 'Vui lòng nhập mật khẩu.';
+
   const isAllowedRole = (role: Role) => allowedRoles.includes(role);
 
   if (isAuthenticated && user) {
@@ -83,8 +88,8 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
     if (submitting) return;
     // Đăng nhập chỉ kiểm bắt buộc nhập; không ép định dạng để tài khoản cũ vẫn vào được
     const nextErrors = {
-      phone: phoneNumber.trim() ? undefined : 'Vui lòng nhập số điện thoại.',
-      password: password ? undefined : 'Vui lòng nhập mật khẩu.',
+      phone: validatePhoneField(phoneNumber),
+      password: validatePasswordField(password),
     };
     setErrors(nextErrors);
     if (nextErrors.phone || nextErrors.password) return;
@@ -114,8 +119,9 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           autoComplete="username"
           value={phoneNumber}
           onChange={(e) => {
-            setPhoneNumber(e.target.value);
-            if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
+            const value = e.target.value;
+            setPhoneNumber(value);
+            setErrors((prev) => ({ ...prev, phone: validatePhoneField(value) }));
           }}
           error={errors.phone}
           maxLength={15}
@@ -129,8 +135,9 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           autoComplete="current-password"
           value={password}
           onChange={(e) => {
-            setPassword(e.target.value);
-            if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+            const value = e.target.value;
+            setPassword(value);
+            setErrors((prev) => ({ ...prev, password: validatePasswordField(value) }));
           }}
           error={errors.password}
           maxLength={100}
