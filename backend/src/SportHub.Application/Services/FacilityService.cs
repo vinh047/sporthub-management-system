@@ -11,9 +11,13 @@ public class FacilityService(IUnitOfWork uow) : IFacilityService
     public async Task<FacilityResponse> CreateFacilityAsync(CreateFacilityRequest request)
     {
         ValidateHours(request.OpenTime, request.CloseTime);
+        var name = request.Name.Trim();
+        if (await uow.Facilities.FacilityNameExistsAsync(name))
+            throw new ConflictException($"Tên cơ sở '{name}' đã tồn tại.");
+
         var facility = new Facility
         {
-            Name = request.Name.Trim(), Address = request.Address.Trim(), Hotline = request.Hotline.Trim(),
+            Name = name, Address = request.Address.Trim(), Hotline = request.Hotline.Trim(),
             OpenTime = request.OpenTime, CloseTime = request.CloseTime
         };
         await uow.Facilities.AddAsync(facility);
@@ -27,7 +31,13 @@ public class FacilityService(IUnitOfWork uow) : IFacilityService
         var open = request.OpenTime ?? facility.OpenTime;
         var close = request.CloseTime ?? facility.CloseTime;
         ValidateHours(open, close);
-        if (request.Name is not null) facility.Name = request.Name.Trim();
+        if (request.Name is not null)
+        {
+            var name = request.Name.Trim();
+            if (await uow.Facilities.FacilityNameExistsAsync(name, id))
+                throw new ConflictException($"Tên cơ sở '{name}' đã tồn tại.");
+            facility.Name = name;
+        }
         if (request.Address is not null) facility.Address = request.Address.Trim();
         if (request.Hotline is not null) facility.Hotline = request.Hotline.Trim();
         facility.OpenTime = open; facility.CloseTime = close;

@@ -577,6 +577,9 @@ namespace SportHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Name")
+                        .IsUnique();
+
                     b.ToTable("Facilities");
                 });
 
@@ -616,11 +619,15 @@ namespace SportHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FacilityId");
-
                     b.HasIndex("SportId");
 
-                    b.ToTable("PricePolicies");
+                    b.HasIndex("FacilityId", "SportId", "EffectiveFrom")
+                        .IsUnique();
+
+                    b.ToTable("PricePolicies", t =>
+                        {
+                            t.HasCheckConstraint("CK_PricePolicies_BasePrice_Positive", "[BasePrice] > 0");
+                        });
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Facility.PriceRuleDetail", b =>
@@ -652,11 +659,15 @@ namespace SportHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PolicyId");
-
                     b.HasIndex("TimeSlotId");
 
-                    b.ToTable("PriceRuleDetails");
+                    b.HasIndex("PolicyId", "TimeSlotId")
+                        .IsUnique();
+
+                    b.ToTable("PriceRuleDetails", t =>
+                        {
+                            t.HasCheckConstraint("CK_PriceRuleDetails_HourlyRate_Positive", "[HourlyRate] > 0");
+                        });
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Facility.Sport", b =>

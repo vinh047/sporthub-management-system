@@ -16,7 +16,10 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   const location = useLocation();
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const loginPath = location.pathname.startsWith('/staff') || location.pathname.startsWith('/admin')
+      ? '/staff/login'
+      : '/login';
+    return <Navigate to={loginPath} state={{ from: location }} replace />;
   }
 
   // Sai vai trò thì đưa về trang chính của vai trò đó

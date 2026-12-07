@@ -14,6 +14,7 @@ export interface PlayerProfile {
     totalNoShows: number;
     loyaltyPoints: number;
     currentTier: string;
+    avatarUrl: string | null;
 }
 
 // Dữ liệu gửi lên khi cập nhật hồ sơ

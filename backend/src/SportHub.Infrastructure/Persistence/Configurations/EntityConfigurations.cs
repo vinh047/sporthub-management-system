@@ -53,6 +53,7 @@ public class FacilityConfiguration : IEntityTypeConfiguration<Domain.Entities.Fa
 {
     public void Configure(EntityTypeBuilder<Domain.Entities.Facility.Facility> builder)
     {
+        builder.HasIndex(f => f.Name).IsUnique();
         builder.Property(f => f.Name).HasMaxLength(150).IsRequired();
         builder.Property(f => f.Address).HasMaxLength(255).IsRequired();
         builder.Property(f => f.Hotline).HasMaxLength(15).IsRequired();
@@ -74,6 +75,10 @@ public class PricePolicyConfiguration : IEntityTypeConfiguration<PricePolicy>
 {
     public void Configure(EntityTypeBuilder<PricePolicy> builder)
     {
+        builder.HasIndex(p => new { p.FacilityId, p.SportId, p.EffectiveFrom }).IsUnique();
+        builder.ToTable(table => table.HasCheckConstraint(
+            "CK_PricePolicies_BasePrice_Positive",
+            "[BasePrice] > 0"));
         builder.Property(p => p.BasePrice).HasPrecision(18, 2);
         builder.Property(p => p.WeekendSurchargePercent).HasPrecision(5, 2);
     }

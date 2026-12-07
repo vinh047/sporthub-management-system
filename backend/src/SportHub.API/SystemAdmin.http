@@ -1,0 +1,60 @@
+@baseUrl = http://localhost:5000
+@adminToken = replace-with-admin-jwt
+
+### List system settings
+GET {{baseUrl}}/api/system-settings
+Authorization: Bearer {{adminToken}}
+
+### Update a setting
+PUT {{baseUrl}}/api/system-settings/HOLD_DURATION_MINUTES
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "paramValue": "10"
+}
+
+### List recent audit logs
+GET {{baseUrl}}/api/system-audit-logs?limit=100
+Authorization: Bearer {{adminToken}}
+
+### List notification templates
+GET {{baseUrl}}/api/notification-templates
+Authorization: Bearer {{adminToken}}
+
+### Create a notification template
+POST {{baseUrl}}/api/notification-templates
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "templateCode": "SOCIAL_REMINDER",
+  "titlePattern": "Nhắc lịch chơi",
+  "bodyPattern": "Xin chào {FullName}, buổi chơi của bạn sắp bắt đầu."
+}
+
+### Update an existing template
+PUT {{baseUrl}}/api/notification-templates/SOCIAL_REMINDER
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "titlePattern": "Nhắc lịch chơi SportHub",
+  "bodyPattern": "Xin chào {FullName}, buổi chơi của bạn sắp bắt đầu."
+}
+
+### Search active accounts for an announcement
+GET {{baseUrl}}/api/admin-notifications/recipients?q=090000
+Authorization: Bearer {{adminToken}}
+
+### Send a maintenance announcement to every active account
+POST {{baseUrl}}/api/admin-notifications/announcements
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "Thông báo bảo trì",
+  "content": "SportHub sẽ bảo trì từ 23:00 đến 23:30.",
+  "recipientMode": "AllActiveUsers",
+  "recipientIds": []
+}

@@ -24,6 +24,10 @@ public static class DependencyInjection
         services.AddScoped<IReputationService, ReputationService>();
         services.AddScoped<ILoyaltyService, LoyaltyService>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<ISystemSettingService, SystemSettingService>();
+        services.AddScoped<ISystemAuditLogService, SystemAuditLogService>();
+        services.AddScoped<INotificationTemplateService, NotificationTemplateService>();
+        services.AddScoped<IAdminNotificationService, AdminNotificationService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IStaffPermissionService, StaffPermissionService>();
         services.AddScoped<ISocialSessionService, SocialSessionService>();

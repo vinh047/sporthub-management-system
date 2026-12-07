@@ -17,15 +17,16 @@ public class NotificationTestController(
 ) : ControllerBase
 {
     [HttpPost("send-to-player")]
-    public async Task<IActionResult> SendToPlayer()
+    public async Task<IActionResult> SendToPlayer(CancellationToken cancellationToken)
     {
+        if (!environment.IsDevelopment())
+            return NotFound();
+
         // Tìm tài khoản Player mẫu
         var player = await db.Users
-            .FirstOrDefaultAsync(x => x.PhoneNumber == "0900000002");
-        if (!environment.IsDevelopment())
-        {
-            return NotFound();
-        }
+            .FirstOrDefaultAsync(
+                x => x.PhoneNumber == "0900000002",
+                cancellationToken);
 
         if (player is null)
         {
@@ -43,7 +44,8 @@ public class NotificationTestController(
             new Dictionary<string, string>
             {
                 ["FullName"] = player.FullName
-            }
+            },
+            cancellationToken
         );
 
         return Ok(new

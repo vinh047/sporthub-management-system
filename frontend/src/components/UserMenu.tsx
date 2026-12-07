@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
     ChevronDown,
@@ -57,12 +57,16 @@ const MENU_ITEMS = [
 
 export default function UserMenu() {
     const [isOpen, setIsOpen] = useState(false);
+    const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
     const { user, logout } = useAuthStore();
     const navigate = useNavigate();
+    const avatarSrc = getAvatarSrc(user?.avatarUrl);
+
+    useEffect(() => {
+        setAvatarLoadFailed(false);
+    }, [avatarSrc]);
 
     if (!user) return null;
-
-    const avatarSrc = getAvatarSrc(user.avatarUrl);
 
     const handleLogout = () => {
         setIsOpen(false);
@@ -81,11 +85,12 @@ aria-expanded={ isOpen }
 aria-label="Mở menu tài khoản"
     >
 {
-    avatarSrc?(
+    avatarSrc && !avatarLoadFailed?(
                     <img
                         src = { avatarSrc }
                         alt = "Avatar"
                         className = "h-10 w-10 shrink-0 rounded-full border border-gray-200 object-cover"
+                        onError={() => setAvatarLoadFailed(true)}
             />
                 ): (
             <span className = "grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-red-600 to-red-800 text-sm font-bold text-white">
@@ -124,11 +129,12 @@ className = {`hidden text-gray-500 transition md:block ${isOpen ? 'rotate-180' :
     < div className = "absolute right-0 top-full z-50 mt-3 w-64 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl" >
         <div className="flex items-center gap-3 border-b border-gray-100 px-4 py-4" >
         {
-            avatarSrc?(
+            avatarSrc && !avatarLoadFailed?(
                                 <img
                                     src = { avatarSrc }
                                     alt = "Avatar"
                                     className = "h-11 w-11 rounded-full border border-gray-200 object-cover"
+                                    onError={() => setAvatarLoadFailed(true)}
                     />
                             ): (
                     <span className = "grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-50 font-bold text-red-600">

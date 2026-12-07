@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Facility;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
-using SportHub.Domain.Entities.Notifications;
+using SportHub.Infrastructure.Data;
 
 namespace SportHub.Infrastructure.Persistence.Seed;
 
@@ -97,8 +98,11 @@ public static class DataSeeder
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SportHubDbContext>();
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<SportHubDbContext>>();
 
         await EnsureSchemaUpToDateAsync(db);
+        await DbSeeder.SeedSystemSettingsAsync(db, logger);
+        await DbSeeder.SeedNotificationTemplatesAsync(db, logger);
 
         var roleSeeds = new[]
         {
@@ -280,57 +284,6 @@ public static class DataSeeder
 
         await db.SaveChangesAsync();
 
-        // 6. Tạo mẫu thông báo
-        var notificationTemplates = new[]
-        {
-    new NotificationTemplate
-    {
-        TemplateCode = "WELCOME",
-        TitlePattern = "Chào mừng đến với SportHub!",
-        BodyPattern = "Xin chào {FullName}, chúc bạn có những trải nghiệm tuyệt vời tại SportHub."
-    },
-    new NotificationTemplate
-    {
-        TemplateCode = "BOOKING_CONFIRMED",
-        TitlePattern = "Đặt sân thành công",
-        BodyPattern = "Xin chào {FullName}, đơn đặt sân #{BookingId} của bạn đã được xác nhận."
-    },
-    new NotificationTemplate
-    {
-        TemplateCode = "BOOKING_CANCELLED",
-        TitlePattern = "Đơn đặt sân đã bị hủy",
-        BodyPattern = "Xin chào {FullName}, đơn đặt sân #{BookingId} của bạn đã bị hủy."
-    },
-    new NotificationTemplate
-    {
-        TemplateCode = "PAYMENT_SUCCESS",
-        TitlePattern = "Thanh toán thành công",
-        BodyPattern = "Xin chào {FullName}, thanh toán #{PaymentId} của bạn đã hoàn tất."
-    },
-    new NotificationTemplate
-    {
-        TemplateCode = "BIRTHDAY_VOUCHER",
-        TitlePattern = "Chúc mừng sinh nhật bạn!",
-        BodyPattern = "Xin chúc mừng sinh nhật {FullName}! SportHub tặng bạn voucher giảm {Discount}% nhân dịp sinh nhật. Mã ưu đãi: {PromoCode}."
-    },
-    new NotificationTemplate
-    {
-        TemplateCode = "WINBACK_VOUCHER",
-        TitlePattern = "SportHub nhớ bạn!",
-        BodyPattern = "Đã lâu rồi bạn chưa ghé SportHub. Chúng tôi tặng bạn voucher giảm {Discount}% để chào đón bạn quay trở lại. Mã ưu đãi: {PromoCode}."
-    }
-};
-
-        foreach (var template in notificationTemplates)
-        {
-            if (!await db.NotificationTemplates.AnyAsync(
-                x => x.TemplateCode == template.TemplateCode))
-            {
-                db.NotificationTemplates.Add(template);
-            }
-        }
-
-        await db.SaveChangesAsync();
     }
 
     private static PlayerProfile CreatePlayerProfile(

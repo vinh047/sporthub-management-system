@@ -4,8 +4,6 @@ import { Clock, Mail, MapPin, Menu, Phone, X } from "lucide-react";
 import Brand from "./Brand";
 import { useAuthStore } from "../store/authStore";
 import { homePathFor } from "../utils/roleHome";
-import { notifyComingSoon } from "../utils/comingSoon";
-import type { FeatureKey } from "../utils/comingSoon";
 
 const CONTACT = {
   name: "Hệ thống đặt sân SportHub",
@@ -15,16 +13,16 @@ const CONTACT = {
 
 const CURRENT_YEAR = new Date().getFullYear();
 
-const NAV: {
-  label: string;
-  href?: string;
-  to?: string;
-  feature?: FeatureKey;
-}[] = [
+type NavItem =
+  | { label: string; href: string }
+  | { label: string; to: string };
+
+const NAV: NavItem[] = [
   { label: "Trang chủ", href: "#top" },
   { label: "Tìm sân", href: "#quick-search" },
+  { label: "Cơ sở & bảng giá", to: "/facilities" },
   { label: "Lịch đặt sân", to: "/player/booking" },
-  { label: "Social", feature: "social" },
+  { label: "Social", to: "/social" },
   { label: "Giải đấu", to: "/tournaments" },
   { label: "Ưu đãi", to: "/vouchers" },
   { label: "Hướng dẫn", href: "#huong-dan" },
@@ -40,14 +38,9 @@ export function PublicSiteHeader() {
 
   const hrefFor = (href: string) =>
     location.pathname === "/" ? href : `/${href}`;
-  const handleNav = (item: (typeof NAV)[number]) => {
-    setOpen(false);
-    if (item.feature) notifyComingSoon(item.feature);
-  };
-
   const renderLinks = () =>
     NAV.map((item) =>
-      item.href ? (
+      "href" in item ? (
         <a
           key={item.label}
           href={hrefFor(item.href)}
@@ -56,7 +49,7 @@ export function PublicSiteHeader() {
         >
           {item.label}
         </a>
-      ) : item.to ? (
+      ) : (
         <Link
           key={item.label}
           to={item.to}
@@ -65,15 +58,6 @@ export function PublicSiteHeader() {
         >
           {item.label}
         </Link>
-      ) : (
-        <button
-          key={item.label}
-          type="button"
-          onClick={() => handleNav(item)}
-          className={`${linkClass} text-left`}
-        >
-          {item.label}
-        </button>
       ),
     );
 
@@ -100,17 +84,9 @@ export function PublicSiteHeader() {
                 Vào trang của tôi
               </Link>
             ) : (
-              <>
                 <Link to="/login" className="text-red-50 hover:text-white">
                   Đăng nhập
                 </Link>
-                <Link
-                  to="/login"
-                  className="text-red-50 hover:text-white hidden sm:inline"
-                >
-                  Quản trị
-                </Link>
-              </>
             )}
           </div>
         </div>

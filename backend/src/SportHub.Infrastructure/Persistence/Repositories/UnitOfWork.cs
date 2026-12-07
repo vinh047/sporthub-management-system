@@ -17,6 +17,8 @@ public class UnitOfWork(SportHubDbContext context) : IUnitOfWork
     public ILoyaltyHistoryRepository LoyaltyHistories { get; } = new LoyaltyHistoryRepository(context);
     public IPermissionRepository Permissions { get; } = new PermissionRepository(context);
     public IStaffPermissionOverrideRepository StaffPermissionOverrides { get; } = new StaffPermissionOverrideRepository(context);
+    public ISystemSettingRepository SystemSettings { get; } = new SystemSettingRepository(context);
+    public ISystemAuditLogRepository SystemAuditLogs { get; } = new SystemAuditLogRepository(context);
 
     // Facility, Court và Pricing
     public IFacilityRepository Facilities { get; } = new FacilityRepository(context);

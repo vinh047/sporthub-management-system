@@ -173,7 +173,9 @@ textarea {
     }
 
 .notification-bell-icon {
-    font-size: 19px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .notification-badge {
@@ -237,9 +239,11 @@ textarea {
     .notification-header button {
         border: none;
         background: transparent;
-        font-size: 24px;
         cursor: pointer;
         color: var(--text-primary);
+        display: flex;
+        align-items: center;
+        justify-content: center;
     }
 
 .notification-list {
@@ -273,7 +277,9 @@ textarea {
     }
 
 .notification-item-icon {
-    font-size: 20px;
+    display: flex;
+    flex-shrink: 0;
+    color: var(--text-secondary);
 }
 
 .notification-item-content {

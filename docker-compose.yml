@@ -1,4 +1,46 @@
 services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sporthub-backend
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=SportHubDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env};TrustServerCertificate=True"
+      Jwt__Secret: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      Jwt__Issuer: ${Jwt__Issuer:-SportHub}
+      Jwt__Audience: ${Jwt__Audience:-SportHubClient}
+      Jwt__ExpiryMinutes: ${Jwt__ExpiryMinutes:-60}
+      Cors__AllowedOrigins: "http://localhost:8088,http://127.0.0.1:8088"
+      VNPay__TmnCode: ${VNPay__TmnCode:-}
+      VNPay__HashSecret: ${VNPay__HashSecret:-}
+      VNPay__PaymentUrl: ${VNPay__PaymentUrl:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPay__RefundUrl: ${VNPay__RefundUrl:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+      VNPay__ReturnUrl: ${VNPay__ReturnUrl:-}
+      VNPay__IpnUrl: ${VNPay__IpnUrl:-}
+      VNPay__FrontendReturnUrl: ${VNPay__FrontendReturnUrl:-http://localhost:8088/player/my-bookings}
+      VNPay__TournamentFrontendReturnUrl: ${VNPay__TournamentFrontendReturnUrl:-http://localhost:8088/player/my-tournaments}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    ports:
+      - "5000:8080"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: ""
+    container_name: sporthub-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8088:80"
+
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: sporthub-sqlserver

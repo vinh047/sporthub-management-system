@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import toast from 'react-hot-toast';
-import { Building2, CirclePlus, LoaderCircle, Pencil, Save, Swords, Trash2, X } from 'lucide-react';
+import { Building2, CirclePlus, LoaderCircle, Pencil, Power, Save, Swords, Trash2, X } from 'lucide-react';
 import { getErrorMessage } from '../../api/errors';
 import { facilityApi } from '../../api/facilityApi';
 import type { Facility, FacilityDetail, Sport } from '../../api/facilityModels';
@@ -21,6 +21,7 @@ export default function FacilitiesPage() {
   const [loading, setLoading] = useState(true);
   const [savingFacility, setSavingFacility] = useState(false);
   const [savingCourt, setSavingCourt] = useState(false);
+  const [updatingCourtId, setUpdatingCourtId] = useState<number | null>(null);
   const [facilityForm, setFacilityForm] = useState({
     name: '', address: '', hotline: '', openTime: '06:00', closeTime: '23:00',
   });
@@ -173,6 +174,20 @@ export default function FacilitiesPage() {
     }
   };
 
+  const setCourtActive = async (courtId: number, isActive: boolean) => {
+    if (!detail) return;
+    setUpdatingCourtId(courtId);
+    try {
+      await facilityApi.setCourtActive(courtId, isActive);
+      setDetail(await facilityApi.getFacility(detail.id));
+      toast.success(isActive ? 'Đã kích hoạt sân.' : 'Đã tạm dừng sân.');
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setUpdatingCourtId(null);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
       <header>
@@ -274,6 +289,9 @@ export default function FacilitiesPage() {
                     <Swords size={17} className="text-red-700" />
                     <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{court.courtName}</p><p className="text-xs text-gray-500">{court.sportName} · ID {court.id}</p></div>
                     <span className={`rounded-full px-2 py-0.5 text-[11px] ${court.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{court.isActive ? 'Hoạt động' : 'Tạm dừng'}</span>
+                    <button type="button" disabled={updatingCourtId === court.id} onClick={() => void setCourtActive(court.id, !court.isActive)} className={`rounded-lg p-2 disabled:opacity-50 ${court.isActive ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'}`} aria-label={court.isActive ? `Tạm dừng ${court.courtName}` : `Kích hoạt ${court.courtName}`} title={court.isActive ? 'Tạm dừng sân' : 'Kích hoạt sân'}>
+                      <Power size={16} />
+                    </button>
                   </div>)}
                 </div>
               )}

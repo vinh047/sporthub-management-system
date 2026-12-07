@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/authStore';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5000';
 
 export const axiosInstance = axios.create({
     baseURL: `${API_URL}/api`,
@@ -26,7 +26,9 @@ axiosInstance.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthRequest) {
       useAuthStore.getState().logout();
       if (window.location.pathname !== '/vouchers') {
-        window.location.href = '/login';
+        const isStaffArea = window.location.pathname.startsWith('/staff')
+          || window.location.pathname.startsWith('/admin');
+        window.location.href = isStaffArea ? '/staff/login' : '/login';
       }
     }
     return Promise.reject(error);

@@ -16,13 +16,16 @@
     "seed": "dotnet run --seed --project backend/src/SportHub.API",
     "dev:frontend": "pnpm --dir frontend dev",
     "build:frontend": "pnpm --dir frontend build",
+    "frontend:lint": "pnpm --dir frontend lint",
     "lint:frontend": "pnpm --dir frontend lint",
     "preview:frontend": "pnpm --dir frontend preview",
     "build": "pnpm backend:build && pnpm frontend:build",
-    "lint": "pnpm frontend:lint",
+    "lint": "pnpm --dir frontend lint",
     "db:up": "docker compose up -d sqlserver",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f sqlserver",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
     "setup": "pnpm install && pnpm db:up"
   },
   "devDependencies": {

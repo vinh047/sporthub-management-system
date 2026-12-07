@@ -13,7 +13,8 @@ public class AuthService(
     IUnitOfWork uow,
     IJwtTokenProvider jwt,
     IPasswordHasher passwordHasher,
-    ILogger<AuthService> logger) : IAuthService
+    ILogger<AuthService> logger,
+    INotificationService? notificationService = null) : IAuthService
 {
     private const string PlayerRole = "PLAYER";
     private const string StaffRole = "STAFF";
@@ -105,6 +106,21 @@ public class AuthService(
 
         await uow.Users.AddAsync(user);
         await uow.SaveChangesAsync();
+
+        if (notificationService is not null)
+        {
+            try
+            {
+                await notificationService.SendToUserAsync(
+                    user.Id,
+                    "WELCOME",
+                    new Dictionary<string, string> { ["FullName"] = user.FullName });
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Could not create welcome notification for user {UserId}.", user.Id);
+            }
+        }
 
         logger.LogInformation(
             "User {Phone} registered successfully", phone);
