@@ -28,7 +28,8 @@
 
         private static SocialAttendeeDto Map(SocialParticipant p, SocialSession s, DateTime now) =>
             new(p.Id, p.UserId, p.User.FullName, p.Status, p.PaidAmount,
-                SocialAttendancePolicy.CanCheckIn(s, p.Status, now));
+                SocialAttendancePolicy.CanCheckIn(s, p.Status, now),
+                SocialTicketPolicy.TicketCode(p.Id), p.User.PhoneNumber);
 
         public async Task<SocialAttendanceDto> ListAsync(int sessionId, int managerId, CancellationToken ct = default)
         {
@@ -47,6 +48,47 @@
             var ticket = await db.SocialParticipants.Include(p => p.User)
                 .FirstOrDefaultAsync(p => p.Id == ticketId && p.SessionId == sessionId, ct)
                 ?? throw new NotFoundException("Vé Social", ticketId);
+            var result = await CheckInTicketAsync(session, ticket, ct);
+            await tx.CommitAsync(ct);
+            return result;
+        }
+
+        /// <summary>UC16: Staff điểm danh bằng mã vé điện tử (SOC-000123) hoặc số điện thoại người chơi.</summary>
+        public async Task<SocialAttendeeDto> CheckInByKeywordAsync(int sessionId, string keyword, int managerId, CancellationToken ct = default)
+        {
+            var value = keyword?.Trim() ?? string.Empty;
+            if (value.Length is < 3 or > 30)
+                throw new ValidationException(["Vui lòng nhập mã vé (SOC-xxxxxx) hoặc số điện thoại người chơi."]);
+
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var session = await AuthorizedSessionAsync(sessionId, managerId, ct);
+            SocialParticipant? ticket;
+            if (value.StartsWith(SocialTicketPolicy.TicketCodePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var ticketId = SocialTicketPolicy.ParseTicketCode(value)
+                    ?? throw new ValidationException(["Mã vé không hợp lệ."]);
+                ticket = await db.SocialParticipants.Include(p => p.User)
+                    .FirstOrDefaultAsync(p => p.Id == ticketId && p.SessionId == sessionId, ct);
+            }
+            else
+            {
+                var phone = SportHub.Application.Common.InputRules.NormalizePhone(value);
+                // Ưu tiên vé còn hiệu lực nếu người chơi từng hủy rồi mua lại.
+                ticket = await db.SocialParticipants.Include(p => p.User)
+                    .Where(p => p.SessionId == sessionId && p.User.PhoneNumber == phone)
+                    .OrderBy(p => p.Status == "Confirmed" ? 0 : p.Status == "CheckedIn" ? 1 : 2)
+                    .ThenByDescending(p => p.Id)
+                    .FirstOrDefaultAsync(ct);
+            }
+            if (ticket is null)
+                throw new NotFoundException("Không tìm thấy vé của buổi Social này theo mã vé / số điện thoại đã nhập.");
+            var result = await CheckInTicketAsync(session, ticket, ct);
+            await tx.CommitAsync(ct);
+            return result;
+        }
+
+        private async Task<SocialAttendeeDto> CheckInTicketAsync(SocialSession session, SocialParticipant ticket, CancellationToken ct)
+        {
             var now = DateTime.UtcNow;
             // Replay of a successful request must not change anything.
             if (ticket.Status != "CheckedIn")
@@ -54,9 +96,24 @@
                 if (!SocialAttendancePolicy.CanCheckIn(session, ticket.Status, now))
                     throw new ConflictException("Chỉ vé đã xác nhận trong khung giờ check-in mới được điểm danh.");
                 ticket.Status = "CheckedIn";
+
+                // Mục 3.4: hoàn thành buổi chơi hợp lệ (check-in đầy đủ) được +2 điểm uy tín.
+                var profile = await db.PlayerProfiles.FirstOrDefaultAsync(p => p.UserId == ticket.UserId, ct);
+                if (profile is not null)
+                {
+                    var old = profile.ReputationScore;
+                    ReputationRules.Apply(profile, ReputationRules.CompletedMatchBonus);
+                    if (profile.ReputationScore != old)
+                        profile.ReputationHistories.Add(new ReputationHistory
+                        {
+                            UserId = ticket.UserId,
+                            ScoreDelta = profile.ReputationScore - old,
+                            Reason = $"Hoàn thành buổi Social #{ticket.SessionId} (check-in vé {SocialTicketPolicy.TicketCode(ticket.Id)})",
+                            RelatedBookingId = null
+                        });
+                }
                 await db.SaveChangesAsync(ct);
             }
-            await tx.CommitAsync(ct);
             return Map(ticket, session, now);
         }
 

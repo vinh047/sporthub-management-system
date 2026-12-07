@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.Social;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
+using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Social;
 using SportHub.Domain.Enums;
@@ -14,13 +15,19 @@ public class SocialTicketService(
     IUnitOfWork uow,
     ISocialTicketRepository tickets,
     INotificationService? notificationService = null,
-    ILogger<SocialTicketService>? logger = null) : ISocialTicketService
+    ILogger<SocialTicketService>? logger = null,
+    IReputationService? reputation = null) : ISocialTicketService
 {
+    private const int MinReputationToBuy = 60;
+    private const int RefundVoucherValidDays = 90;
+    private const string RefundVoucherReason = "SocialRefund";
+
     public async Task<IReadOnlyList<SocialPaymentMethodDto>> PaymentMethodsAsync() =>
         (await tickets.ListOnlineMethodsAsync()).Select(x => new SocialPaymentMethodDto(x.Id, x.MethodCode, x.MethodName)).ToList();
 
     public async Task<SocialTicketDto> ReserveAsync(int sessionId, int userId, ReserveSocialTicketDto input)
     {
+        if (sessionId <= 0) throw new ValidationException(["Mã buổi Social không hợp lệ."]);
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
@@ -32,9 +39,10 @@ public class SocialTicketService(
             var now = DateTime.UtcNow;
             if (s.Status != "Published" || SocialTicketPolicy.StartsUtc(s) <= now)
                 throw new ConflictException("Buổi Social không còn mở đăng ký.");
-            if (profile.ReputationScore < 60) throw new ForbiddenException("Điểm uy tín phải từ 60 trở lên.");
+            if (profile.ReputationScore < MinReputationToBuy)
+                throw new ForbiddenException($"Điểm uy tín phải từ {MinReputationToBuy} trở lên để mua vé Social (hiện tại: {profile.ReputationScore}).");
             if (profile.NumericSkillRating < s.MinSkill || profile.NumericSkillRating > s.MaxSkill)
-                throw new ValidationException(["Trình độ không phù hợp với buổi Social."]);
+                throw new ValidationException([$"Trình độ {profile.NumericSkillRating:0.00} không tương thích với dải {s.MinSkill:0.00} - {s.MaxSkill:0.00} của buổi Social."]);
             // Clean up expired unpaid holds before reserving. Never discard a confirmed payment.
             foreach (var expired in s.Participants.Where(p => p.Status == "PendingPayment" && !SocialTicketPolicy.IsLiveHold(p, now)))
             {
@@ -48,6 +56,8 @@ public class SocialTicketService(
                 throw new ConflictException("Bạn đã có vé hoặc đang giữ slot cho buổi này.");
             if (s.Participants.Count(p => SocialTicketPolicy.OccupiesSlot(p, now)) >= s.MaxParticipants)
                 throw new ConflictException("Buổi Social đã hết slot.");
+            if (await tickets.HasScheduleConflictAsync(userId, s.PlayDate, s.StartTime, s.EndTime, s.Id, now))
+                throw new ConflictException("Bạn đã có lịch đặt sân hoặc vé Social khác trùng khung giờ này.");
             if (s.FeePerSlot < 0) throw new ConflictException("Giá vé không hợp lệ.");
             PaymentMethod? method = null;
             if (s.FeePerSlot > 0)
@@ -68,7 +78,8 @@ public class SocialTicketService(
             if (method is not null)
             {
                 payment = new PaymentTransaction { SocialParticipantId = ticket.Id, PaymentMethodId = method.Id,
-                    Amount = s.FeePerSlot, Status = PaymentStatus.Pending };
+                    PaymentMethod = method, Amount = s.FeePerSlot, Status = PaymentStatus.Pending,
+                    ReferenceCode = $"SOC{ticket.Id:D6}" };
                 await tickets.AddPaymentAsync(payment);
                 await uow.SaveChangesAsync();
             }
@@ -105,19 +116,60 @@ public class SocialTicketService(
             var now = DateTime.UtcNow;
             var quote = Quote(t, p, now);
             if (!quote.CanCancel) throw new ConflictException(quote.Message);
-            if (p?.Status == PaymentStatus.Pending) p.Status = PaymentStatus.Failed;
-            // Only the local mock ledger is supported here; real refunds need TV5's gateway.
-            if (p?.Status == PaymentStatus.Confirmed) p.Status = PaymentStatus.Refunded;
-            t.Status = "Cancelled";
+            string? voucherCode = null;
+
+            if (t.Status == "PendingPayment")
+            {
+                if (p?.Status == PaymentStatus.Pending) p.Status = PaymentStatus.Failed;
+                t.Status = "Cancelled";
+            }
+            else if (quote.IsLateCancellation)
+            {
+                // UC17: hủy sát giờ (< 6 tiếng) mất 100% tiền vé (giao dịch giữ Confirmed) và trừ 10 điểm uy tín.
+                t.Status = SocialTicketPolicy.CancelledLateStatus;
+                if (reputation is not null)
+                    await reputation.AddDeltaAsync(userId, SocialTicketPolicy.LateCancellationPenalty,
+                        $"Hủy vé Social sát giờ (< 6 tiếng): buổi #{t.SessionId}, vé {SocialTicketPolicy.TicketCode(t.Id)}");
+            }
+            else
+            {
+                // UC17: hủy trước >= 6 tiếng hoàn 100% tiền vé dưới dạng voucher vào ví.
+                if (p?.Status == PaymentStatus.Confirmed && t.PaidAmount > 0)
+                {
+                    p.Status = PaymentStatus.Refunded;
+                    p.ProcessedAt = now;
+                    voucherCode = await IssueRefundVoucherAsync(t, now);
+                }
+                t.Status = "Cancelled";
+            }
+
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
             await TryNotifyAsync(userId, "SOCIAL_TICKET_CANCELLED", t.Session.Title);
-            return Map(t, t.Session, p, now);
+            return Map(t, t.Session, p, now) with { RefundVoucherCode = voucherCode };
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
     }
 
-    // Integration entry point for TV5 after trusted payment verification. Not an HTTP action.
+    /// <summary>
+    /// UC28 (giả lập VietQR): người chơi bấm "Xác nhận đã chuyển khoản" cho vé của chính mình.
+    /// Chỉ áp dụng cho phương thức giả lập MOCK_ONLINE / QR_TRANSFER, kiểm tra hạn giữ slot 10 phút.
+    /// </summary>
+    public async Task<SocialTicketDto> SimulatePaymentAsync(int ticketId, int userId)
+    {
+        var t = await OwnAsync(ticketId, userId);
+        var p = await tickets.GetPaymentAsync(t.Id)
+            ?? throw new ConflictException("Vé này không có giao dịch cần thanh toán.");
+        if (p.PaymentMethod.MethodCode is not ("MOCK_ONLINE" or "QR_TRANSFER"))
+            throw new ConflictException("Phương thức thanh toán của vé không hỗ trợ xác nhận giả lập.");
+        if (p.Status == PaymentStatus.Pending && !SocialTicketPolicy.IsLiveHold(t, DateTime.UtcNow))
+            throw new DomainException("Khung giờ giữ chỗ đã hết hạn.");
+        await ConfirmPaidAsync(p.Id, p.Amount, p.ReferenceCode ?? $"SOC{t.Id:D6}");
+        var refreshed = await OwnAsync(ticketId, userId);
+        return Map(refreshed, refreshed.Session, await tickets.GetPaymentAsync(t.Id), DateTime.UtcNow);
+    }
+
+    // Integration entry point after trusted payment verification.
     public async Task ConfirmPaidAsync(int transactionId, decimal verifiedAmount, string referenceCode)
     {
         if (string.IsNullOrWhiteSpace(referenceCode)) throw new ValidationException(["Thiếu mã xác nhận thanh toán."]);
@@ -142,9 +194,39 @@ public class SocialTicketService(
         catch { await uow.RollbackTransactionAsync(); throw; }
     }
 
+    private async Task<string> IssueRefundVoucherAsync(SocialParticipant ticket, DateTime now)
+    {
+        // Mã khó đoán: mã khuyến mãi có thể nhập tay ở bước thanh toán nên không dùng số vé tuần tự.
+        var code = $"HOANVE{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        var promotion = new Promotion
+        {
+            PromoCode = code,
+            Title = $"Hoàn tiền vé Social {SocialTicketPolicy.TicketCode(ticket.Id)}",
+            DiscountType = "FixedAmount",
+            DiscountValue = ticket.PaidAmount,
+            MinOrderAmount = 0,
+            UsageLimitTotal = 1,
+            UsageLimitPerUser = 1,
+            StartDate = now,
+            EndDate = now.AddDays(RefundVoucherValidDays),
+            IsActive = true
+        };
+        await uow.Promotions.AddAsync(promotion);
+        await uow.Promotions.AddVoucherAsync(new UserVoucher
+        {
+            UserId = ticket.UserId,
+            Promotion = promotion,
+            AssignedReason = RefundVoucherReason,
+            CreatedAt = now
+        });
+        return code;
+    }
+
     private async Task<SocialParticipant> OwnAsync(int ticketId, int userId)
     {
+        if (ticketId <= 0) throw new ValidationException(["Mã vé không hợp lệ."]);
         var t = await tickets.GetAsync(ticketId) ?? throw new NotFoundException("Vé Social", ticketId);
+        // Không tiết lộ vé của người khác (chống IDOR): trả 404 như vé không tồn tại.
         if (t.UserId != userId) throw new NotFoundException("Vé Social", ticketId);
         return t;
     }
@@ -171,20 +253,20 @@ public class SocialTicketService(
         }
     }
 
-    private static SocialCancellationQuoteDto Quote(SocialParticipant t, PaymentTransaction? p, DateTime now)
+    public static SocialCancellationQuoteDto Quote(SocialParticipant t, PaymentTransaction? p, DateTime now)
     {
         if (t.Status == "PendingPayment" && t.PaidAmount == 0 && p?.Status != PaymentStatus.Confirmed)
             return new(true, 0, "Hủy giữ slot chưa thanh toán.");
         if (t.Status != "Confirmed" || t.Session.Status != "Published" || SocialTicketPolicy.StartsUtc(t.Session) <= now)
             return new(false, null, "Vé không còn đủ điều kiện hủy.");
         if (!SocialTicketPolicy.EarlyCancellation(t.Session, now))
-            return new(false, null, "Hủy sát giờ cần quy định mức phạt cọc và điểm uy tín từ nhóm.");
+            return new(true, 0,
+                $"Hủy sát giờ (dưới 6 tiếng): không hoàn tiền vé và bị trừ {-SocialTicketPolicy.LateCancellationPenalty} điểm uy tín.",
+                -SocialTicketPolicy.LateCancellationPenalty, true);
         if (t.PaidAmount == 0 && p is null) return new(true, 0, "Hủy vé miễn phí.");
         if (p?.Status != PaymentStatus.Confirmed || p.Amount != t.PaidAmount)
             return new(false, null, "Giao dịch cần đối soát.");
-        if (p.PaymentMethod.MethodCode != "MOCK_ONLINE")
-            return new(false, t.PaidAmount, "Được hoàn 100%, chờ tích hợp cổng hoàn tiền TV5.");
-        return new(true, t.PaidAmount, "Hoàn 100% trên sổ giao dịch giả lập.");
+        return new(true, t.PaidAmount, "Hoàn 100% tiền vé dưới dạng voucher vào ví của bạn.");
     }
 
     private static SocialTicketDto Map(SocialParticipant t, SocialSession s, PaymentTransaction? p, DateTime now) => new(
@@ -192,5 +274,5 @@ public class SocialTicketService(
         t.Status == "PendingPayment" && !SocialTicketPolicy.IsLiveHold(t, now) ? "Expired" : t.Status,
         t.PaidAmount, p?.Amount ?? t.PaidAmount, t.RegisteredAt,
         t.Status == "PendingPayment" ? SocialTicketPolicy.ExpiresUtc(t) : null,
-        p?.Id, p?.Status.ToString());
+        p?.Id, p?.Status.ToString(), SocialTicketPolicy.TicketCode(t.Id));
 }

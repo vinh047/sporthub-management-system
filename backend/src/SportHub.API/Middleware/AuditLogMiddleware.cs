@@ -8,11 +8,15 @@ public sealed class AuditLogMiddleware(
     RequestDelegate next,
     ILogger<AuditLogMiddleware> logger)
 {
+    /// <summary>Action đã tự ghi nhật ký chi tiết (OldData/NewData) thì đặt cờ này để không ghi trùng.</summary>
+    public const string AlreadyLoggedKey = "SportHub.AuditLogged";
+
     public async Task InvokeAsync(HttpContext context)
     {
         await next(context);
 
-        if (context.Response.StatusCode is < StatusCodes.Status200OK or >= StatusCodes.Status300MultipleChoices ||
+        if (context.Items.ContainsKey(AlreadyLoggedKey) ||
+            context.Response.StatusCode is < StatusCodes.Status200OK or >= StatusCodes.Status300MultipleChoices ||
             !context.Request.Path.StartsWithSegments("/api") ||
             !IsWriteMethod(context.Request.Method) ||
             !(context.User.IsInRole("ADMIN") || context.User.IsInRole("STAFF")))

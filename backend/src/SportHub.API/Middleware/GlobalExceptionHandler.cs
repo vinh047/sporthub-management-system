@@ -40,6 +40,13 @@ public class GlobalExceptionHandler(RequestDelegate next, ILogger<GlobalExceptio
                 && update.Entries.Any(entry => entry.Entity is Domain.Entities.Tournament.TournamentMatchSet or Domain.Entities.Tournament.TournamentMatch) => (
                 HttpStatusCode.Conflict,
                 BaseResponse<object>.Fail("Trận đấu hoặc set vừa được người khác ghi nhận. Vui lòng tải lại nhánh đấu.")),
+            DbUpdateException update when update.InnerException is SqlException { Number: 2601 or 2627 }
+                && update.Entries.Any(entry => entry.Entity is Domain.Entities.Auth.User) => (
+                HttpStatusCode.BadRequest,
+                BaseResponse<object>.Fail("Số điện thoại đã được đăng ký.")),
+            DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } => (
+                HttpStatusCode.Conflict,
+                BaseResponse<object>.Fail("Dữ liệu bị trùng với bản ghi đã có. Vui lòng tải lại và thử lại.")),
             DbUpdateException { InnerException: SqlException { Number: 1205 } } => (
                 HttpStatusCode.Conflict,
                 BaseResponse<object>.Fail("Có thao tác đồng thời. Vui lòng tải lại và thử lại.")),

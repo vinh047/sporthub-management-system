@@ -20,32 +20,32 @@ public static class DataSeeder
 
     private static readonly (string Name, string Phone, int Reputation, decimal Skill, string Level, int Points, string Tier)[] PlayerSeeds =
     [
-        ("Pham Minh Dung", "0922222201", 100, 3.50m, "Intermediate", 250, "Silver"),
+        ("Pham Minh Dung", "0922222201", 100, 3.50m, "Advanced", 250, "Bronze"),
         ("Hoang Thi Lan", "0922222202", 95, 2.10m, "Beginner", 50, "Bronze"),
-        ("Vu Duc Khai", "0922222203", 100, 4.20m, "Advanced", 800, "Gold"),
-        ("Ngo Thi Mai", "0922222204", 80, 2.50m, "Beginner", 30, "Bronze"),
-        ("Dinh Van Nam", "0922222205", 100, 3.80m, "Intermediate", 410, "Silver"),
+        ("Vu Duc Khai", "0922222203", 100, 4.20m, "Advanced", 800, "Silver"),
+        ("Ngo Thi Mai", "0922222204", 80, 2.50m, "Intermediate", 30, "Bronze"),
+        ("Dinh Van Nam", "0922222205", 100, 3.80m, "Advanced", 410, "Bronze"),
         ("Bui Thi Oanh", "0922222206", 60, 2.00m, "Beginner", 10, "Bronze"),
         ("Nguyen Gia Bao", "0930000001", 100, 3.10m, "Intermediate", 120, "Bronze"),
-        ("Tran Ngoc Anh", "0930000002", 92, 2.80m, "Beginner", 85, "Bronze"),
-        ("Le Quoc Huy", "0930000003", 100, 4.60m, "Advanced", 1250, "Gold"),
-        ("Pham Thuy Linh", "0930000004", 98, 3.40m, "Intermediate", 340, "Silver"),
+        ("Tran Ngoc Anh", "0930000002", 92, 2.80m, "Intermediate", 85, "Bronze"),
+        ("Le Quoc Huy", "0930000003", 100, 4.60m, "Pro", 1250, "Silver"),
+        ("Pham Thuy Linh", "0930000004", 98, 3.40m, "Intermediate", 340, "Bronze"),
         ("Vo Minh Khang", "0930000005", 75, 2.20m, "Beginner", 40, "Bronze"),
-        ("Bui Khanh Vy", "0930000006", 100, 3.90m, "Intermediate", 620, "Gold"),
+        ("Bui Khanh Vy", "0930000006", 100, 3.90m, "Advanced", 620, "Silver"),
         ("Dang Tuan Kiet", "0930000007", 88, 3.00m, "Intermediate", 160, "Bronze"),
-        ("Hoang My Duyen", "0930000008", 100, 4.10m, "Advanced", 910, "Gold"),
+        ("Hoang My Duyen", "0930000008", 100, 4.10m, "Advanced", 910, "Silver"),
         ("Do Thanh Phuc", "0930000009", 55, 1.80m, "Beginner", 0, "Bronze"),
-        ("Nguyen Bao Tram", "0930000010", 97, 3.30m, "Intermediate", 275, "Silver"),
-        ("Pham Duc Thinh", "0930000011", 100, 4.80m, "Advanced", 1640, "Diamond"),
-        ("Truong Nhu Quynh", "0930000012", 82, 2.60m, "Beginner", 65, "Bronze"),
-        ("Mai Hoang Long", "0930000013", 100, 3.70m, "Intermediate", 530, "Silver"),
-        ("Ly Tuong Vi", "0930000014", 93, 3.20m, "Intermediate", 215, "Silver"),
-        ("Cao Anh Tuan", "0930000015", 100, 4.30m, "Advanced", 1080, "Gold"),
+        ("Nguyen Bao Tram", "0930000010", 97, 3.30m, "Intermediate", 275, "Bronze"),
+        ("Pham Duc Thinh", "0930000011", 100, 4.80m, "Pro", 1640, "Gold"),
+        ("Truong Nhu Quynh", "0930000012", 82, 2.60m, "Intermediate", 65, "Bronze"),
+        ("Mai Hoang Long", "0930000013", 100, 3.70m, "Advanced", 530, "Silver"),
+        ("Ly Tuong Vi", "0930000014", 93, 3.20m, "Intermediate", 215, "Bronze"),
+        ("Cao Anh Tuan", "0930000015", 100, 4.30m, "Advanced", 1080, "Silver"),
         ("Phan Ngoc Han", "0930000016", 69, 2.00m, "Beginner", 20, "Bronze"),
-        ("Huynh Nhat Minh", "0930000017", 99, 3.60m, "Intermediate", 445, "Silver"),
-        ("Ta Phuong Thao", "0930000018", 100, 4.00m, "Advanced", 770, "Gold"),
-        ("Ngo Duc Anh", "0930000019", 90, 2.90m, "Beginner", 105, "Bronze"),
-        ("Luong Thu Ha", "0930000020", 100, 3.50m, "Intermediate", 390, "Silver")
+        ("Huynh Nhat Minh", "0930000017", 99, 3.60m, "Advanced", 445, "Bronze"),
+        ("Ta Phuong Thao", "0930000018", 100, 4.00m, "Advanced", 770, "Silver"),
+        ("Ngo Duc Anh", "0930000019", 90, 2.90m, "Intermediate", 105, "Bronze"),
+        ("Luong Thu Ha", "0930000020", 100, 3.50m, "Advanced", 390, "Bronze")
     ];
 
     private static bool _schemaPatched;
@@ -84,6 +84,9 @@ public static class DataSeeder
 
             IF COL_LENGTH('BookingCancellations', 'RefundStatus') IS NULL
                 ALTER TABLE [BookingCancellations] ADD [RefundStatus] nvarchar(20) NOT NULL CONSTRAINT [DF_BookingCancellations_RefundStatus] DEFAULT N'NotRequired';
+
+            IF COL_LENGTH('Bookings', 'UserVoucherId') IS NULL
+                ALTER TABLE [Bookings] ADD [UserVoucherId] int NULL;
             """;
         if (!db.Database.IsRelational())
         {
@@ -134,7 +137,7 @@ public static class DataSeeder
         if (!await db.TimeSlots.AnyAsync())
         {
             var peakStart = new TimeOnly(17, 0);
-            var peakEnd = new TimeOnly(21, 0);
+            var peakEnd = new TimeOnly(22, 0);
             for (int h = 6; h < 23; h++)
             {
                 var slotStart = new TimeOnly(h, 0);

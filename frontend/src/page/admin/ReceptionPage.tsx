@@ -11,12 +11,12 @@ import {
   ScanLine,
   Search,
 } from 'lucide-react';
-import { checkInApi } from '../../api/checkInApi';
+import { channelForKeyword, checkInApi } from '../../api/checkInApi';
 import type { CheckInChannel, CheckInHistoryItem, CheckInItem } from '../../api/checkInApi';
-import { getErrorMessage } from '../../api/errors';
+import { getErrorMessage, isForbidden } from '../../api/errors';
 import ReceptionOrderModal from '../../components/ReceptionOrderModal';
 import { Badge, Button, Input, Select } from '../../components/ui';
-import { EmptyState, LoadingState } from '../../components/shared';
+import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
 import { useAuthStore } from '../../store/authStore';
 
 const hhmm = (time: string) => time.slice(0, 5);
@@ -30,7 +30,7 @@ const STATUS_TEXT: Record<string, string> = {
   Held: 'Chờ thu tiền',
   Confirmed: 'Đã xác nhận',
   Completed: 'Đã Check-out',
-  NoShow: 'No-Show',
+  NoShow: 'Vắng mặt',
   Cancelled: 'Đã hủy',
 };
 
@@ -45,6 +45,8 @@ export default function ReceptionPage() {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<{ message: string; forbidden: boolean } | null>(null);
+  const [checkingInId, setCheckingInId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -53,8 +55,9 @@ export default function ReceptionPage() {
         if (!active) return;
         setRows(todayData);
         setHistoryRows(historyData);
+        setLoadError(null);
       })
-      .catch((err) => active && toast.error(getErrorMessage(err)))
+      .catch((err) => active && setLoadError({ message: getErrorMessage(err), forbidden: isForbidden(err) }))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
@@ -82,12 +85,16 @@ export default function ReceptionPage() {
   };
 
   const handleCheckIn = async (row: CheckInItem) => {
+    if (checkingInId !== null) return;
+    setCheckingInId(row.bookingDetailId);
     try {
-      await checkInApi.checkIn(row.bookingDetailId, keyword ? 'Phone' : channel);
+      await checkInApi.checkIn(row.bookingDetailId, channelForKeyword(keyword, channel));
       toast.success(`Đã check-in ${row.customerName} – ${row.courtName}`);
       reload();
     } catch (err) {
       toast.error(getErrorMessage(err));
+    } finally {
+      setCheckingInId(null);
     }
   };
 
@@ -104,12 +111,12 @@ export default function ReceptionPage() {
   return (
     <div className="space-y-6">
       {/* Header tương tự /player/tournaments */}
-      <header className="flex flex-wrap items-center justify-between gap-6 rounded-card border border-border bg-surface-raised p-5 sm:p-8">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-surface-raised p-4 sm:gap-6 sm:p-8">
         <div className="max-w-2xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary">
-            <ScanLine size={16} aria-hidden="true" /> SportHub Reception
+            <ScanLine size={16} aria-hidden="true" /> SportHub Lễ tân
           </p>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-3xl">
             Lễ tân Check-in & Lịch sử nhận sân
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -121,11 +128,15 @@ export default function ReceptionPage() {
           <Input
             label="Mã cơ sở"
             type="number"
+            inputMode="numeric"
             min={1}
+            step={1}
             value={facilityId}
             onChange={(e) => {
+              // Mã cơ sở là số nguyên dương
+              const next = Math.floor(Number(e.target.value));
               setLoading(true);
-              setFacilityId(Number(e.target.value) || 1);
+              setFacilityId(Number.isFinite(next) && next >= 1 ? next : 1);
             }}
           />
         </div>
@@ -190,6 +201,7 @@ export default function ReceptionPage() {
           >
             <option value="Manual">Trực tiếp (Manual)</option>
             <option value="Phone">Số điện thoại (Phone)</option>
+            <option value="BookingCode">Mã đơn (BookingCode)</option>
             <option value="QRCode">Mã QR (QRCode)</option>
           </Select>
         </div>
@@ -219,6 +231,12 @@ export default function ReceptionPage() {
 
       {loading ? (
         <LoadingState label="Đang tải danh sách nhận sân…" />
+      ) : loadError ? (
+        <ErrorState
+          title={loadError.forbidden ? 'Không có quyền truy cập' : undefined}
+          message={loadError.message}
+          action={!loadError.forbidden && <Button variant="outline" onClick={reload}>Thử lại</Button>}
+        />
       ) : activeTab === 'today' ? (
         filteredRows.length === 0 ? (
           <EmptyState
@@ -227,8 +245,8 @@ export default function ReceptionPage() {
             description="Chưa có ca đặt sân nào khớp với bộ lọc hiện tại."
           />
         ) : (
-          <div className="overflow-x-auto rounded-card border border-border bg-surface-raised">
-            <table className="w-full text-sm">
+          <div className="scroll-x rounded-card border border-border bg-surface-raised">
+            <table className="w-full min-w-[900px] text-sm">
               <thead className="bg-surface text-left text-xs uppercase text-muted">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Khung giờ</th>
@@ -257,7 +275,7 @@ export default function ReceptionPage() {
                       {row.bookingCode}
                     </td>
                     <td className="px-4 py-3 font-medium text-foreground">{row.customerName}</td>
-                    <td className="px-4 py-3 text-muted">{row.phone ?? '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted">{row.phone ?? '—'}</td>
                     <td className="px-4 py-3">
                       <Badge variant={row.bookingStatus === 'Completed' ? 'primary' : 'neutral'}>
                         {STATUS_TEXT[row.bookingStatus] ?? row.bookingStatus}
@@ -269,7 +287,7 @@ export default function ReceptionPage() {
                           Đã vào {row.checkedInAt ? toLocalTime(row.checkedInAt) : ''}
                         </span>
                       ) : row.bookingStatus === 'Confirmed' ? (
-                        <Button size="sm" onClick={() => void handleCheckIn(row)}>
+                        <Button size="sm" loading={checkingInId === row.bookingDetailId} disabled={checkingInId !== null} onClick={() => void handleCheckIn(row)}>
                           <LogIn size={13} /> Check-in
                         </Button>
                       ) : (
@@ -298,8 +316,8 @@ export default function ReceptionPage() {
           description="Các lượt nhận sân tại quầy lễ tân sẽ hiển thị tại đây."
         />
       ) : (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface-raised">
-          <table className="w-full text-sm">
+        <div className="scroll-x rounded-card border border-border bg-surface-raised">
+          <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-surface text-left text-xs uppercase text-muted">
               <tr>
                 <th className="px-4 py-3 font-semibold">Thời gian Check-in</th>
@@ -325,7 +343,7 @@ export default function ReceptionPage() {
                     {log.bookingCode}
                   </td>
                   <td className="px-4 py-3 font-medium text-foreground">{log.customerName}</td>
-                  <td className="px-4 py-3 text-muted">{log.phone ?? '—'}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-muted">{log.phone ?? '—'}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <span className="font-medium text-foreground">{log.courtName}</span>{' '}
                     <span className="text-xs text-muted">({hhmm(log.startTime)}–{hhmm(log.endTime)})</span>

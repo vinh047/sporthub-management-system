@@ -1,4 +1,5 @@
-
+using System.Data;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Facility;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -8,8 +9,14 @@ using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class CourtService(IUnitOfWork uow) : ICourtService
+public class CourtService(
+    IUnitOfWork uow,
+    ICourtStatusNotifier? courtStatusNotifier = null) : ICourtService
 {
+    private const int MaxCourtNameLength = 100;
+    private const int MinReasonLength = 3;
+    private const int MaxReasonLength = 500;
+
     // Kiểm tra nhân viên chỉ được thao tác tại cơ sở được phân công.
     private async Task EnsureFacilityAccessAsync(
         int userId,
@@ -50,7 +57,7 @@ public class CourtService(IUnitOfWork uow) : ICourtService
             new CreateCourtsRequest(
                 request.FacilityId,
                 request.SportId,
-                request.CourtName.Trim(),
+                request.CourtName ?? string.Empty,
                 1,
                 request.CourtType),
             createdByUserId);
@@ -62,13 +69,23 @@ public class CourtService(IUnitOfWork uow) : ICourtService
         CreateCourtsRequest request,
         int createdByUserId)
     {
+        var prefix = request.NamePrefix?.Trim() ?? string.Empty;
+        var errors = new List<string>();
+        if (request.FacilityId <= 0)
+            errors.Add("Vui lòng chọn cơ sở.");
+        if (request.SportId <= 0)
+            errors.Add("Vui lòng chọn môn thể thao.");
         if (request.Count is < 1 or > 100)
-            throw new ValidationException(
-                ["Số lượng sân phải từ 1 đến 100."]);
-
-        if (string.IsNullOrWhiteSpace(request.NamePrefix))
-            throw new ValidationException(
-                ["Tên tiền tố của sân không được để trống."]);
+            errors.Add("Số lượng sân phải từ 1 đến 100.");
+        if (prefix.Length == 0)
+            errors.Add("Tên sân (hoặc tiền tố tên sân) không được để trống.");
+        else if (prefix.Length > MaxCourtNameLength - 3)
+            errors.Add($"Tên sân tối đa {MaxCourtNameLength - 3} ký tự.");
+        if (!Enum.TryParse<CourtType>(request.CourtType?.Trim(), true, out var courtType) ||
+            !Enum.IsDefined(courtType))
+            errors.Add("Loại sân chỉ được là Indoor (trong nhà) hoặc Outdoor (ngoài trời).");
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
 
         var facility = await uow.Facilities.GetByIdAsync(request.FacilityId)
             ?? throw new NotFoundException("Cơ sở", request.FacilityId);
@@ -84,17 +101,6 @@ public class CourtService(IUnitOfWork uow) : ICourtService
 
         var sport = await uow.Facilities.GetSportByIdAsync(request.SportId)
             ?? throw new NotFoundException("Môn thể thao", request.SportId);
-
-        if (!Enum.TryParse<CourtType>(
-                request.CourtType,
-                true,
-                out var courtType))
-        {
-            throw new ValidationException(
-                ["Loại sân chỉ được là Indoor hoặc Outdoor."]);
-        }
-
-        var prefix = request.NamePrefix.Trim();
 
         string[] names = request.Count == 1
             ? [prefix]
@@ -135,6 +141,11 @@ public class CourtService(IUnitOfWork uow) : ICourtService
             int sportId,
             DateOnly date)
     {
+        if (facilityId <= 0 || sportId <= 0)
+            throw new ValidationException(["Vui lòng chọn cơ sở và môn thể thao."]);
+        if (date < VietnamTime.Today.AddDays(-1) || date > VietnamTime.Today.AddYears(1))
+            throw new ValidationException(["Ngày xem lịch không hợp lệ."]);
+
         var courts = await uow.Courts.GetAvailableCourtsAsync(
             facilityId, sportId, date);
 
@@ -162,13 +173,11 @@ public class CourtService(IUnitOfWork uow) : ICourtService
                 var status = await uow.Bookings.GetSlotStatusAsync(
                     court.Id, date, slot.Id);
 
-                var available = status == "Available";
-
                 values.Add(new SlotAvailability(
                     slot.Id,
                     slot.StartTime,
                     slot.EndTime,
-                    available,
+                    status == SlotStatuses.Available,
                     isPeak,
                     price,
                     status));
@@ -205,42 +214,189 @@ public class CourtService(IUnitOfWork uow) : ICourtService
         await uow.SaveChangesAsync();
     }
 
-    public async Task LockCourtForMaintenanceAsync(
+    public async Task<CourtMaintenanceResponse> PreviewMaintenanceAsync(
+        LockCourtRequest request,
+        int userId)
+    {
+        var (court, _) = await ValidateMaintenanceRequestAsync(request, userId);
+        var affected = await GetAffectedBookingsAsync(request);
+        return ToMaintenanceResponse(0, court, request, request.Reason?.Trim() ?? string.Empty, affected);
+    }
+
+    public async Task<CourtMaintenanceResponse> LockCourtForMaintenanceAsync(
         LockCourtRequest request,
         int createdByUserId)
     {
+        var (court, _) = await ValidateMaintenanceRequestAsync(request, createdByUserId);
+        var reason = request.Reason.Trim();
+        CourtMaintenance maintenance;
+        IReadOnlyList<MaintenanceAffectedBookingDto> affected;
+
+        await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            if (await uow.Facilities.HasMaintenanceOverlapAsync(
+                    court.Id,
+                    request.MaintenanceDate,
+                    request.StartTime,
+                    request.EndTime))
+                throw new ConflictException("Khoảng thời gian bảo trì bị trùng với lịch bảo trì đã có.");
+
+            // UC06: có khách đã đặt thì phải cảnh báo danh sách trước, nhân viên xác nhận mới khóa.
+            affected = await GetAffectedBookingsAsync(request);
+            if (affected.Count > 0 && !request.ConfirmAffectedBookings)
+            {
+                var codes = string.Join(", ", affected.Select(item => item.BookingCode).Distinct().Take(10));
+                throw new ConflictException(
+                    $"Khung giờ bảo trì có {affected.Select(item => item.BookingId).Distinct().Count()} đơn đặt sân bị ảnh hưởng ({codes}). " +
+                    "Hãy dời sân/hoàn tiền cho khách, hoặc gửi lại với confirmAffectedBookings = true để vẫn khóa.");
+            }
+
+            maintenance = new CourtMaintenance
+            {
+                CourtId = court.Id,
+                MaintenanceDate = request.MaintenanceDate,
+                StartTime = request.StartTime,
+                EndTime = request.EndTime,
+                Reason = reason,
+                CreatedByUserId = createdByUserId
+            };
+            await uow.Facilities.AddMaintenanceAsync(maintenance);
+            await uow.SaveChangesAsync();
+            await uow.CommitTransactionAsync();
+        }
+        catch
+        {
+            await uow.RollbackTransactionAsync();
+            throw;
+        }
+
+        await NotifyMaintenanceSlotsAsync(court, request.MaintenanceDate, request.StartTime, request.EndTime);
+        return ToMaintenanceResponse(maintenance.Id, court, request, reason, affected);
+    }
+
+    public async Task<IReadOnlyList<CourtMaintenanceResponse>> GetMaintenancesAsync(
+        int courtId,
+        DateOnly? fromDate,
+        int userId)
+    {
+        var court = await uow.Courts.GetByIdAsync(courtId)
+            ?? throw new NotFoundException("Sân", courtId);
+        await EnsureFacilityAccessAsync(userId, court.FacilityId);
+
+        var maintenances = await uow.Facilities.GetMaintenancesAsync(courtId, fromDate ?? VietnamTime.Today);
+        return maintenances
+            .Select(item => new CourtMaintenanceResponse(
+                item.Id,
+                item.CourtId,
+                court.CourtName,
+                item.MaintenanceDate,
+                item.StartTime,
+                item.EndTime,
+                item.Reason,
+                []))
+            .ToList();
+    }
+
+    public async Task UnlockMaintenanceAsync(int maintenanceId, int userId)
+    {
+        var maintenance = await uow.Facilities.GetMaintenanceByIdAsync(maintenanceId)
+            ?? throw new NotFoundException("Lịch bảo trì", maintenanceId);
+        await EnsureFacilityAccessAsync(userId, maintenance.Court.FacilityId);
+
+        var endsAt = maintenance.MaintenanceDate.ToDateTime(maintenance.EndTime);
+        if (endsAt <= VietnamTime.Now)
+            throw new ConflictException("Lịch bảo trì đã kết thúc, không cần mở khóa.");
+
+        uow.Facilities.RemoveMaintenance(maintenance);
+        await uow.SaveChangesAsync();
+        await NotifyMaintenanceSlotsAsync(
+            maintenance.Court,
+            maintenance.MaintenanceDate,
+            maintenance.StartTime,
+            maintenance.EndTime);
+    }
+
+    private async Task<(Court Court, Facility Facility)> ValidateMaintenanceRequestAsync(
+        LockCourtRequest request,
+        int userId)
+    {
+        var errors = new List<string>();
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (request.CourtId <= 0)
+            errors.Add("Vui lòng chọn sân cần bảo trì.");
         if (request.StartTime >= request.EndTime)
-            throw new ValidationException(
-                ["Thời gian bảo trì không hợp lệ."]);
+            errors.Add("Giờ bắt đầu bảo trì phải trước giờ kết thúc.");
+        if (reason.Length is < MinReasonLength or > MaxReasonLength)
+            errors.Add($"Lý do bảo trì phải từ {MinReasonLength} đến {MaxReasonLength} ký tự.");
+        var now = VietnamTime.Now;
+        if (request.MaintenanceDate < DateOnly.FromDateTime(now) ||
+            request.MaintenanceDate.ToDateTime(request.EndTime) <= now)
+            errors.Add("Không thể khóa bảo trì cho khung giờ đã qua.");
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
 
         var court = await uow.Courts.GetByIdAsync(request.CourtId)
             ?? throw new NotFoundException("Sân", request.CourtId);
 
         // Chỉ được khóa sân thuộc cơ sở được phân công.
-        await EnsureFacilityAccessAsync(
-            createdByUserId,
-            court.FacilityId);
+        await EnsureFacilityAccessAsync(userId, court.FacilityId);
 
-        if (await uow.Facilities.HasMaintenanceOverlapAsync(
-                court.Id,
-                request.MaintenanceDate,
-                request.StartTime,
-                request.EndTime))
-        {
-            throw new ConflictException(
-                "Khoảng thời gian bảo trì bị trùng.");
-        }
+        var facility = await uow.Facilities.GetByIdAsync(court.FacilityId)
+            ?? throw new NotFoundException("Cơ sở", court.FacilityId);
+        if (request.StartTime < facility.OpenTime || request.EndTime > facility.CloseTime)
+            throw new ValidationException(
+                [$"Khung giờ bảo trì phải nằm trong giờ mở cửa {facility.OpenTime:HH\\:mm}–{facility.CloseTime:HH\\:mm}."]);
 
-        await uow.Facilities.AddMaintenanceAsync(new CourtMaintenance
-        {
-            CourtId = court.Id,
-            MaintenanceDate = request.MaintenanceDate,
-            StartTime = request.StartTime,
-            EndTime = request.EndTime,
-            Reason = request.Reason.Trim(),
-            CreatedByUserId = createdByUserId
-        });
-
-        await uow.SaveChangesAsync();
+        return (court, facility);
     }
+
+    private async Task<IReadOnlyList<MaintenanceAffectedBookingDto>> GetAffectedBookingsAsync(LockCourtRequest request)
+    {
+        var details = await uow.Bookings.GetActiveDetailsOverlappingAsync(
+            request.CourtId,
+            request.MaintenanceDate,
+            request.StartTime,
+            request.EndTime);
+        return details
+            .Select(detail => new MaintenanceAffectedBookingDto(
+                detail.BookingId,
+                detail.Booking.BookingCode,
+                detail.Booking.BookingStatus.ToString(),
+                detail.Booking.User?.FullName ?? detail.Booking.GuestName ?? "Khách vãng lai",
+                detail.Booking.User?.PhoneNumber ?? detail.Booking.GuestPhone,
+                detail.TimeSlot.StartTime,
+                detail.TimeSlot.EndTime,
+                detail.Booking.FinalAmount))
+            .ToList();
+    }
+
+    private async Task NotifyMaintenanceSlotsAsync(Court court, DateOnly date, TimeOnly start, TimeOnly end)
+    {
+        if (courtStatusNotifier is null)
+            return;
+
+        var slots = await uow.Facilities.GetTimeSlotsAsync();
+        foreach (var slot in slots.Where(slot => slot.StartTime < end && slot.EndTime > start))
+        {
+            var status = await uow.Bookings.GetSlotStatusAsync(court.Id, date, slot.Id);
+            await courtStatusNotifier.NotifySlotUpdatedAsync(court.FacilityId, court.Id, date, slot.Id, status);
+        }
+    }
+
+    private static CourtMaintenanceResponse ToMaintenanceResponse(
+        int id,
+        Court court,
+        LockCourtRequest request,
+        string reason,
+        IReadOnlyList<MaintenanceAffectedBookingDto> affected)
+        => new(
+            id,
+            court.Id,
+            court.CourtName,
+            request.MaintenanceDate,
+            request.StartTime,
+            request.EndTime,
+            reason,
+            affected);
 }

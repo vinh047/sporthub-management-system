@@ -9,7 +9,11 @@ using SportHub.Application.Interfaces.Services;
 namespace SportHub.API.Controllers;
 
 [Route("api/payment")]
-public class PaymentController(IPaymentService paymentService, ITournamentPaymentService tournamentPaymentService, IConfiguration configuration) : ApiControllerBase
+public class PaymentController(
+    IPaymentService paymentService,
+    ITournamentPaymentService tournamentPaymentService,
+    IVietQrPaymentService vietQrPaymentService,
+    IConfiguration configuration) : ApiControllerBase
 {
     [HttpPost("tournaments/{tournamentId:int}/teams/{teamId:int}/vnpay")]
     [Authorize]
@@ -58,15 +62,31 @@ public class PaymentController(IPaymentService paymentService, ITournamentPaymen
         return Ok(BaseResponse<BookingPaymentStatusResponse>.Ok(result));
     }
 
+    /// <summary>Sinh mã VietQR động đúng số tiền cuối cùng của đơn đang giữ chỗ.</summary>
+    [HttpPost("bookings/{bookingId:int}/vietqr")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<VietQrPaymentResponse>>> CreateBookingVietQr(
+        int bookingId,
+        CancellationToken cancellationToken)
+        => Ok(BaseResponse<VietQrPaymentResponse>.Ok(
+            await vietQrPaymentService.CreateBookingQrAsync(bookingId, RequiredUserId, cancellationToken),
+            "Quét mã VietQR để thanh toán trước khi hết thời gian giữ chỗ."));
+
+    /// <summary>UC28: "Xác nhận đã chuyển khoản" (giả lập webhook ngân hàng thành công).</summary>
+    [HttpPost("bookings/{bookingId:int}/vietqr/confirm")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<BookingPaymentStatusResponse>>> ConfirmBookingVietQr(
+        int bookingId,
+        CancellationToken cancellationToken)
+        => Ok(BaseResponse<BookingPaymentStatusResponse>.Ok(
+            await vietQrPaymentService.ConfirmBookingTransferAsync(bookingId, RequiredUserId, cancellationToken),
+            "Thanh toán thành công. Đơn đặt sân đã được xác nhận."));
+
 [HttpGet("vnpay/ipn")]
 [AllowAnonymous]
 public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
     CancellationToken cancellationToken)
 {
-    Console.WriteLine("========== VNPAY IPN RECEIVED ==========");
-    Console.WriteLine($"Time: {DateTime.Now}");
-    Console.WriteLine($"URL: {Request.Path}");
-    Console.WriteLine($"Query: {Request.QueryString}");
 
     var parameters = Request.Query.ToDictionary(
         parameter => parameter.Key,
@@ -80,7 +100,8 @@ public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
         ? await tournamentPaymentService.ProcessVnPayIpnAsync(parameters, cancellationToken)
         : await paymentService.ProcessVnPayIpnAsync(parameters, clientIp, cancellationToken);
 
-    Console.WriteLine($"IPN RESPONSE: {result.RspCode}");
+    HttpContext.RequestServices.GetRequiredService<ILogger<PaymentController>>()
+        .LogInformation("VNPay IPN {TxnRef} -> {RspCode}", parameters.GetValueOrDefault("vnp_TxnRef"), result.RspCode);
 
     return Ok(result);
 }

@@ -5,6 +5,9 @@ import { Bell, LoaderCircle, Megaphone, Plus, Save, Search, Send, X } from 'luci
 import { getErrorMessage } from '../../api/errors';
 import { systemAdminApi } from '../../api/systemAdminApi';
 import type { NotificationRecipient, NotificationTemplate } from '../../api/systemAdminApi';
+import { ErrorState } from '../../components/shared';
+import { firstError, hasErrors, maxLength, required } from '../../utils/validation';
+import type { FieldErrors } from '../../utils/validation';
 
 export default function NotificationTemplatesPage() {
   const [templates, setTemplates] = useState<NotificationTemplate[]>([]);
@@ -20,6 +23,10 @@ export default function NotificationTemplatesPage() {
   const [searchingRecipients, setSearchingRecipients] = useState(false);
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
   const [announcement, setAnnouncement] = useState({ title: '', content: '' });
+  const [announceErrors, setAnnounceErrors] = useState<FieldErrors<'title' | 'content' | 'recipients'>>({});
+  const [createErrors, setCreateErrors] = useState<FieldErrors<'templateCode' | 'titlePattern' | 'bodyPattern'>>({});
+  const [draftErrors, setDraftErrors] = useState<Record<number, string | undefined>>({});
+  const [loadError, setLoadError] = useState('');
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -29,8 +36,9 @@ export default function NotificationTemplatesPage() {
         template.id,
         { titlePattern: template.titlePattern, bodyPattern: template.bodyPattern },
       ])));
+      setLoadError('');
     } catch (error) {
-      toast.error(getErrorMessage(error));
+      setLoadError(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -67,10 +75,21 @@ export default function NotificationTemplatesPage() {
 
   const save = async (template: NotificationTemplate) => {
     const draft = drafts[template.id];
-    if (!draft) return;
+    if (!draft || savingId !== null) return;
+    const draftError = firstError(
+      required(draft.titlePattern, 'tiêu đề'),
+      maxLength(draft.titlePattern, 200, 'Tiêu đề'),
+      required(draft.bodyPattern, 'nội dung'),
+      maxLength(draft.bodyPattern, 2000, 'Nội dung'),
+    );
+    setDraftErrors((current) => ({ ...current, [template.id]: draftError }));
+    if (draftError) return;
     setSavingId(template.id);
     try {
-      const updated = await systemAdminApi.updateNotificationTemplate(template.templateCode, draft);
+      const updated = await systemAdminApi.updateNotificationTemplate(template.templateCode, {
+        titlePattern: draft.titlePattern.trim(),
+        bodyPattern: draft.bodyPattern.trim(),
+      });
       setTemplates((current) => current.map((item) => item.id === updated.id ? updated : item));
       setDrafts((current) => ({ ...current, [updated.id]: { titlePattern: updated.titlePattern, bodyPattern: updated.bodyPattern } }));
       toast.success(`Đã cập nhật mẫu ${updated.templateCode}.`);
@@ -83,6 +102,19 @@ export default function NotificationTemplatesPage() {
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (creating) return;
+    const code = createForm.templateCode.trim().toUpperCase();
+    const nextErrors = {
+      templateCode: firstError(
+        required(code, 'mã mẫu'),
+        maxLength(code, 64, 'Mã mẫu'),
+        /^[A-Z0-9_-]+$/.test(code) ? undefined : 'Mã mẫu chỉ gồm chữ không dấu, số, "-" hoặc "_".',
+      ),
+      titlePattern: firstError(required(createForm.titlePattern, 'tiêu đề'), maxLength(createForm.titlePattern, 200, 'Tiêu đề')),
+      bodyPattern: firstError(required(createForm.bodyPattern, 'nội dung'), maxLength(createForm.bodyPattern, 2000, 'Nội dung')),
+    };
+    setCreateErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
     setCreating(true);
     try {
       await systemAdminApi.createNotificationTemplate({
@@ -113,6 +145,14 @@ export default function NotificationTemplatesPage() {
 
   const sendAnnouncement = async (event: FormEvent) => {
     event.preventDefault();
+    if (sendingAnnouncement) return;
+    const nextErrors = {
+      title: firstError(required(announcement.title, 'tiêu đề'), maxLength(announcement.title, 150, 'Tiêu đề')),
+      content: firstError(required(announcement.content, 'nội dung'), maxLength(announcement.content, 2000, 'Nội dung')),
+      recipients: recipientMode === 'SelectedUsers' && selectedRecipients.length === 0 ? 'Vui lòng chọn ít nhất một người nhận.' : undefined,
+    };
+    setAnnounceErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
     const recipientCount = recipientMode === 'AllActiveUsers'
       ? 'tất cả tài khoản đang hoạt động'
       : `${selectedRecipients.length} tài khoản đã chọn`;
@@ -141,15 +181,15 @@ export default function NotificationTemplatesPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       <header>
-        <p className="text-sm font-medium text-red-700">CRM · Notification Center</p>
-        <h2 className="mt-1 text-2xl font-bold">Thông báo & CRM</h2>
+        <p className="text-sm font-medium text-red-700">CRM · Trung tâm thông báo</p>
+        <h2 className="mt-1 text-xl font-bold sm:text-2xl">Thông báo & CRM</h2>
         <p className="mt-1 text-sm text-gray-500">Quản lý nội dung mẫu được dùng trong thông báo và các job chăm sóc khách hàng tự động.</p>
       </header>
 
-      <form onSubmit={sendAnnouncement} className="space-y-5 rounded-2xl border border-red-100 bg-white p-5 shadow-sm md:p-6">
+      <form onSubmit={sendAnnouncement} noValidate className="space-y-5 rounded-2xl border border-red-100 bg-white p-4 shadow-sm sm:p-5 md:p-6">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-50 text-red-700"><Megaphone size={19} /></span>
-          <div><h3 className="font-semibold">Gửi thông báo bảo trì / hệ thống</h3><p className="text-xs text-gray-500">Thông báo được lưu vào hộp thư trong app và đẩy real-time cho người nhận đang online.</p></div>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-700"><Megaphone size={19} /></span>
+          <div><h3 className="font-semibold">Gửi thông báo bảo trì / hệ thống</h3><p className="text-xs text-gray-500">Thông báo được lưu vào hộp thư trong app và đẩy tức thời cho người nhận đang trực tuyến.</p></div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -184,7 +224,7 @@ export default function NotificationTemplatesPage() {
                 {recipientMatches.map((recipient) => (
                   <li key={recipient.id}>
                     <button type="button" onClick={() => addRecipient(recipient)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50">
-                      <span><span className="block text-sm font-medium">{recipient.fullName}</span><span className="text-xs text-gray-500">{recipient.phoneNumber} · {roleLabel(recipient.roleCode)}</span></span>
+                      <span className="min-w-0"><span className="block truncate text-sm font-medium">{recipient.fullName}</span><span className="text-xs text-gray-500">{recipient.phoneNumber} · {roleLabel(recipient.roleCode)}</span></span>
                       <Plus size={16} className="shrink-0 text-red-700" />
                     </button>
                   </li>
@@ -194,65 +234,67 @@ export default function NotificationTemplatesPage() {
             {selectedRecipients.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {selectedRecipients.map((recipient) => (
-                  <span key={recipient.id} className="inline-flex items-center gap-2 rounded-full bg-gray-100 py-1 pl-3 pr-1 text-xs">
-                    {recipient.fullName}
-                    <button type="button" onClick={() => setSelectedRecipients((current) => current.filter((item) => item.id !== recipient.id))} aria-label={`Bỏ ${recipient.fullName}`} className="grid h-6 w-6 place-items-center rounded-full hover:bg-gray-200"><X size={13} /></button>
+                  <span key={recipient.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-gray-100 py-1 pl-3 pr-1 text-xs">
+                    <span className="truncate">{recipient.fullName}</span>
+                    <button type="button" onClick={() => setSelectedRecipients((current) => current.filter((item) => item.id !== recipient.id))} aria-label={`Bỏ ${recipient.fullName}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-gray-200"><X size={14} /></button>
                   </span>
                 ))}
               </div>
             )}
             <p className="text-xs text-gray-500">Đã chọn {selectedRecipients.length} người nhận. Có thể chọn tối đa 500 tài khoản mỗi lần gửi.</p>
+            {announceErrors.recipients && <p role="alert" className="text-sm text-red-600">{announceErrors.recipients}</p>}
           </div>
         )}
 
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Tiêu đề"><input required maxLength={150} value={announcement.title} onChange={(event) => setAnnouncement((current) => ({ ...current, title: event.target.value }))} placeholder="VD: Lịch bảo trì hệ thống" className={inputClass} /></Field>
-          <Field label="Nội dung"><textarea required maxLength={2000} rows={3} value={announcement.content} onChange={(event) => setAnnouncement((current) => ({ ...current, content: event.target.value }))} placeholder="Nêu thời gian bảo trì và dịch vụ bị ảnh hưởng..." className={inputClass} /></Field>
+          <Field label="Tiêu đề" error={announceErrors.title}><input required maxLength={150} value={announcement.title} onChange={(event) => setAnnouncement((current) => ({ ...current, title: event.target.value }))} placeholder="VD: Lịch bảo trì hệ thống" className={inputClass} /></Field>
+          <Field label="Nội dung" error={announceErrors.content}><textarea required maxLength={2000} rows={3} value={announcement.content} onChange={(event) => setAnnouncement((current) => ({ ...current, content: event.target.value }))} placeholder="Nêu thời gian bảo trì và dịch vụ bị ảnh hưởng..." className={inputClass} /></Field>
         </div>
 
         {(announcement.title || announcement.content) && (
           <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-4">
             <p className="mb-2 text-xs font-semibold uppercase text-gray-500">Xem trước</p>
-            <p className="font-semibold text-gray-900">{announcement.title || 'Tiêu đề thông báo'}</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{announcement.content || 'Nội dung thông báo'}</p>
+            <p className="break-words font-semibold text-gray-900">{announcement.title || 'Tiêu đề thông báo'}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-600">{announcement.content || 'Nội dung thông báo'}</p>
           </div>
         )}
 
-        <button type="submit" disabled={sendingAnnouncement || (recipientMode === 'SelectedUsers' && selectedRecipients.length === 0)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-700 px-5 py-3 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="submit" disabled={sendingAnnouncement || (recipientMode === 'SelectedUsers' && selectedRecipients.length === 0)} className="inline-flex min-h-10 w-full items-center sm:w-auto justify-center gap-2 rounded-xl bg-red-700 px-5 py-3 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50">
           {sendingAnnouncement ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
           Gửi thông báo
         </button>
       </form>
 
-      <form onSubmit={create} className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm md:p-6">
+      <form onSubmit={create} noValidate className="space-y-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5 md:p-6">
         <h3 className="flex items-center gap-2 font-semibold"><Plus size={18} className="text-red-700" />Tạo mẫu thông báo</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Mã mẫu"><input required maxLength={64} pattern="[A-Za-z0-9_-]+" value={createForm.templateCode} onChange={(event) => setCreateForm((form) => ({ ...form, templateCode: event.target.value.toUpperCase() }))} placeholder="VD: SOCIAL_REMINDER" className={inputClass} /></Field>
-          <Field label="Tiêu đề"><input required maxLength={200} value={createForm.titlePattern} onChange={(event) => setCreateForm((form) => ({ ...form, titlePattern: event.target.value }))} className={inputClass} /></Field>
-          <div className="md:col-span-2"><Field label="Nội dung"><textarea required maxLength={2000} rows={3} value={createForm.bodyPattern} onChange={(event) => setCreateForm((form) => ({ ...form, bodyPattern: event.target.value }))} className={inputClass} /></Field></div>
+          <Field label="Mã mẫu" error={createErrors.templateCode}><input required maxLength={64} pattern="[A-Za-z0-9_-]+" value={createForm.templateCode} onChange={(event) => setCreateForm((form) => ({ ...form, templateCode: event.target.value.toUpperCase() }))} placeholder="VD: SOCIAL_REMINDER" className={inputClass} /></Field>
+          <Field label="Tiêu đề" error={createErrors.titlePattern}><input required maxLength={200} value={createForm.titlePattern} onChange={(event) => setCreateForm((form) => ({ ...form, titlePattern: event.target.value }))} className={inputClass} /></Field>
+          <div className="md:col-span-2"><Field label="Nội dung" error={createErrors.bodyPattern}><textarea required maxLength={2000} rows={3} value={createForm.bodyPattern} onChange={(event) => setCreateForm((form) => ({ ...form, bodyPattern: event.target.value }))} className={inputClass} /></Field></div>
         </div>
-        <button type="submit" disabled={creating} className="inline-flex items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">
+        <button type="submit" disabled={creating} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">
           {creating ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}Tạo mẫu
         </button>
       </form>
 
       <section className="space-y-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-50 text-red-700"><Bell size={19} /></span>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-700"><Bell size={19} /></span>
           <div><h3 className="font-semibold">Mẫu hiện có</h3><p className="text-xs text-gray-500">Mã mẫu không thể đổi hoặc xóa để giữ nguyên liên kết với các nghiệp vụ tự động.</p></div>
         </div>
-        {loading ? <Loading /> : templates.length === 0
+        {loading ? <Loading /> : loadError ? <ErrorState message={loadError} action={<button type="button" onClick={() => { setLoading(true); void loadTemplates(); }} className="min-h-10 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50">Thử lại</button>} /> : templates.length === 0
           ? <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center text-sm text-gray-500">Chưa có mẫu thông báo.</div>
           : <div className="grid gap-4 xl:grid-cols-2">
             {templates.map((template) => {
               const draft = drafts[template.id] ?? { titlePattern: template.titlePattern, bodyPattern: template.bodyPattern };
               const changed = draft.titlePattern !== template.titlePattern || draft.bodyPattern !== template.bodyPattern;
               return (
-                <article key={template.id} className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                  <div><p className="font-mono text-xs font-semibold text-red-700">{template.templateCode}</p><p className="mt-1 text-xs text-gray-400">Có thể dùng biến dạng {'{FullName}'}, {'{PromoCode}'} tùy luồng gửi.</p></div>
+                <article key={template.id} className="min-w-0 space-y-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
+                  <div><p className="break-all font-mono text-xs font-semibold text-red-700">{template.templateCode}</p><p className="mt-1 text-xs text-gray-400">Có thể dùng biến dạng {'{FullName}'}, {'{PromoCode}'} tùy luồng gửi.</p></div>
                   <Field label="Tiêu đề"><input maxLength={200} value={draft.titlePattern} onChange={(event) => setDrafts((current) => ({ ...current, [template.id]: { ...draft, titlePattern: event.target.value } }))} className={inputClass} /></Field>
                   <Field label="Nội dung"><textarea rows={3} maxLength={2000} value={draft.bodyPattern} onChange={(event) => setDrafts((current) => ({ ...current, [template.id]: { ...draft, bodyPattern: event.target.value } }))} className={inputClass} /></Field>
-                  <button type="button" disabled={!changed || savingId === template.id} onClick={() => void save(template)} className="inline-flex items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40">
+                  {draftErrors[template.id] && <p role="alert" className="text-sm text-red-600">{draftErrors[template.id]}</p>}
+                  <button type="button" disabled={!changed || savingId === template.id} onClick={() => void save(template)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40">
                     {savingId === template.id ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}Lưu thay đổi
                   </button>
                 </article>
@@ -266,8 +308,14 @@ export default function NotificationTemplatesPage() {
 
 const inputClass = 'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-red-600 focus:outline-none focus:ring-4 focus:ring-red-600/10';
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block space-y-1.5"><span className="text-sm font-medium text-gray-700">{label}</span>{children}</label>;
+function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0 space-y-1.5">
+      <span className="text-sm font-medium text-gray-700">{label}</span>
+      {children}
+      {error && <span role="alert" className="block text-sm text-red-600">{error}</span>}
+    </label>
+  );
 }
 
 function Loading() {

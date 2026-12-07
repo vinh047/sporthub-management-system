@@ -15,7 +15,10 @@ const statusClass: Record<string, string> = {
   Held: 'bg-yellow-300 text-yellow-950',
   Confirmed: 'bg-red-400 text-red-950',
   Social: 'bg-purple-300 text-purple-950',
+  Tournament: 'bg-purple-400 text-purple-950',
   Maintenance: 'bg-gray-400 text-gray-950',
+  InUse: 'bg-red-500 text-red-950',
+  Closed: 'bg-gray-300 text-gray-600',
   Unavailable: 'bg-gray-200 text-gray-700',
   Past: 'bg-gray-200 text-gray-500',
 };
@@ -25,7 +28,10 @@ const statusLabel: Record<string, string> = {
   Held: 'Đang giữ chỗ',
   Confirmed: 'Đã đặt',
   Social: 'Sự kiện',
+  Tournament: 'Giải đấu',
   Maintenance: 'Bảo trì',
+  InUse: 'Đang sử dụng',
+  Closed: 'Ngoài giờ mở cửa',
   Unavailable: 'Không khả dụng',
   Past: 'Đã qua',
 };
@@ -33,7 +39,7 @@ const statusLabel: Record<string, string> = {
 const DEFAULT_HEADER_SLOTS: SlotAvailability[] = Array.from({ length: 17 }, (_, index) => {
   const startHour = 6 + index;
   const endHour = startHour + 1;
-  const isPeakHour = startHour >= 17 && endHour <= 21;
+  const isPeakHour = startHour >= 17 && endHour <= 22;
   return {
     timeSlotId: index + 1,
     startTime: `${String(startHour).padStart(2, '0')}:00:00`,
@@ -80,13 +86,18 @@ export default function CourtTimeGrid({
   }, []);
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <table className="w-full min-w-[880px] border-collapse text-sm">
+    <div
+      role="region"
+      aria-label="Lịch sân theo khung giờ (cuộn ngang để xem thêm)"
+      tabIndex={0}
+      className="scroll-x rounded-2xl border border-gray-200 bg-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/25"
+    >
+      <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm sm:min-w-[880px]">
         <thead>
           <tr className="bg-gray-50 text-left text-gray-600">
-            <th className="sticky left-0 z-10 min-w-32 bg-gray-50 px-4 py-3">Sân</th>
+            <th scope="col" className="sticky left-0 z-20 w-24 min-w-24 bg-gray-50 px-3 py-3 shadow-[1px_0_0_0_rgb(229_231_235)] sm:w-32 sm:min-w-32 sm:px-4">Sân</th>
             {slots.map((slot) => (
-              <th key={slot.timeSlotId} className="min-w-24 px-2 py-3 text-center font-medium">
+              <th key={slot.timeSlotId} scope="col" className="min-w-[4.5rem] whitespace-nowrap px-1 py-3 text-center font-medium sm:min-w-24 sm:px-2">
                 {slot.startTime.slice(0, 5)}
               </th>
             ))}
@@ -94,17 +105,24 @@ export default function CourtTimeGrid({
         </thead>
         <tbody>
           {courts.map((court) => (
-            <tr key={court.courtId} className="border-t border-gray-100">
-              <th className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-semibold">{court.courtName}</th>
+            <tr key={court.courtId}>
+              <th
+                scope="row"
+                title={court.courtName}
+                className="sticky left-0 z-10 w-24 min-w-24 max-w-24 break-words border-t border-gray-100 bg-white px-3 py-3 text-left font-semibold shadow-[1px_0_0_0_rgb(229_231_235)] sm:w-32 sm:min-w-32 sm:max-w-32 sm:px-4"
+              >
+                {court.courtName}
+              </th>
               {court.slots.map((slot) => {
                 const past = isSlotInPast(slot);
                 const available = slot.status === 'Available' && slot.isAvailable && !past;
-                const selected = court.courtId === selectedCourtId && selectedSlotIds.has(slot.timeSlotId) && available;
-                const label = past ? statusLabel.Past : statusLabel[slot.status] ?? slot.status;
+                const selected =
+                  court.courtId === selectedCourtId && selectedSlotIds.has(slot.timeSlotId) && available;
+                const label = past ? statusLabel.Past : (statusLabel[slot.status] ?? slot.status);
                 return (
                   <td
                     key={slot.timeSlotId}
-                    className="p-1.5"
+                    className="border-t border-gray-100 p-1 sm:p-1.5"
                     onPointerDown={(event) => {
                       if (!available || (event.button !== 0 && event.pointerType !== 'touch')) return;
                       dragStart.current = { courtId: court.courtId, timeSlotId: slot.timeSlotId };
@@ -112,7 +130,8 @@ export default function CourtTimeGrid({
                     }}
                     onPointerEnter={() => {
                       const start = dragStart.current;
-                      if (!start || start.courtId !== court.courtId || start.timeSlotId === slot.timeSlotId) return;
+                      if (!start || start.courtId !== court.courtId || start.timeSlotId === slot.timeSlotId)
+                        return;
                       dragged.current = true;
                       onDragSelect(court, start.timeSlotId, slot.timeSlotId);
                     }}
@@ -120,7 +139,11 @@ export default function CourtTimeGrid({
                     <button
                       type="button"
                       disabled={!available}
-                      title={available ? `${selected ? 'Bỏ chọn' : 'Chọn'} ${court.courtName} - ${slot.startTime.slice(0, 5)}` : label}
+                      title={
+                        available
+                          ? `${selected ? 'Bỏ chọn' : 'Chọn'} ${court.courtName} - ${slot.startTime.slice(0, 5)}`
+                          : label
+                      }
                       aria-label={`${court.courtName}, ${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}: ${selected ? 'Đã chọn' : label}${slot.isPeakHour ? ', giờ cao điểm' : ''}, ${slot.price.toLocaleString('vi-VN')} đồng`}
                       aria-pressed={selected}
                       onClick={() => {
@@ -130,15 +153,19 @@ export default function CourtTimeGrid({
                         }
                         onToggleSlot(court, slot);
                       }}
-                      className={`w-full touch-none rounded-lg px-2 py-3 text-center text-xs font-semibold transition disabled:cursor-not-allowed ${selected ? 'bg-green-500 text-white ring-2 ring-green-700 ring-offset-1' : statusClass[slot.status] ?? statusClass.Unavailable}`}
+                      className={`min-h-11 w-full touch-manipulation rounded-lg px-1 py-2.5 sm:px-2 sm:py-3 text-center text-xs font-semibold transition disabled:cursor-not-allowed ${selected ? 'bg-green-500 text-white ring-2 ring-green-700 ring-offset-1' : (statusClass[slot.status] ?? statusClass.Unavailable)}`}
                     >
                       {available ? (
                         <>
                           {selected && <span className="mb-1 block">Đã chọn</span>}
                           <span className="block">{(slot.price / 1000).toFixed(0)}k</span>
-                          {slot.isPeakHour && <span className="mt-1 block text-[10px] font-medium">Peak</span>}
+                          {slot.isPeakHour && (
+                            <span className="mt-1 block text-[10px] font-medium">Cao điểm</span>
+                          )}
                         </>
-                      ) : label}
+                      ) : (
+                        label
+                      )}
                     </button>
                   </td>
                 );

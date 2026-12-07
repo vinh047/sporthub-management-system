@@ -1,153 +1,125 @@
-
 import { useState, type FormEvent } from 'react';
-import { LockKeyhole, Save } from 'lucide-react';
+import { KeyRound, Lock, LockKeyhole, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { authApi } from '../../api/authApi';
+import { getErrorMessage } from '../../api/errors';
+import FormField from '../../components/FormField';
+import { hasErrors, validateConfirmPassword, validatePassword } from '../../utils/validation';
+import type { FieldErrors } from '../../utils/validation';
+
+type Field = 'currentPassword' | 'newPassword' | 'confirmNewPassword';
+
+const EMPTY_FORM: Record<Field, string> = { currentPassword: '', newPassword: '', confirmNewPassword: '' };
+
+function validate(form: Record<Field, string>): FieldErrors<Field> {
+  return {
+    currentPassword: form.currentPassword ? undefined : 'Vui lòng nhập mật khẩu hiện tại.',
+    newPassword:
+      validatePassword(form.newPassword) ??
+      (form.newPassword === form.currentPassword ? 'Mật khẩu mới phải khác mật khẩu hiện tại.' : undefined),
+    confirmNewPassword: validateConfirmPassword(form.newPassword, form.confirmNewPassword),
+  };
+}
 
 export default function ChangePasswordPage() {
-    const [currentPassword, setCurrentPassword] = useState('');
-    const [newPassword, setNewPassword] = useState('');
-    const [confirmNewPassword, setConfirmNewPassword] = useState('');
-    const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [errors, setErrors] = useState<FieldErrors<Field>>({});
+  const [loading, setLoading] = useState(false);
 
-    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
+  const update = (field: Field) => (value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
 
-        if (!currentPassword || !newPassword || !confirmNewPassword) {
-            toast.error('Vui lòng nhập đầy đủ các trường.');
-            return;
-        }
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading) return;
 
-        if (newPassword.length < 6) {
-            toast.error('Mật khẩu mới cần có ít nhất 6 ký tự.');
-            return;
-        }
+    const nextErrors = validate(form);
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
 
-        if (newPassword !== confirmNewPassword) {
-            toast.error('Mật khẩu xác nhận không khớp.');
-            return;
-        }
+    setLoading(true);
+    try {
+      const response = await authApi.changePassword(form);
 
-        try {
-            setLoading(true);
+      if (!response.success) {
+        toast.error(response.message || 'Đổi mật khẩu thất bại.');
+        return;
+      }
 
-            const response = await authApi.changePassword({
-                currentPassword,
-                newPassword,
-                confirmNewPassword,
-            });
+      toast.success('Đổi mật khẩu thành công!');
+      setForm(EMPTY_FORM);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Không thể đổi mật khẩu.'));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-            if (!response.success) {
-                toast.error(response.message || 'Đổi mật khẩu thất bại.');
-                return;
-            }
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <p className="text-sm font-medium uppercase text-red-600">Bảo mật tài khoản</p>
+        <h1 className="mt-1 text-2xl font-bold text-gray-900">Đổi mật khẩu</h1>
+        <p className="mt-2 text-sm text-gray-500">Thay đổi mật khẩu để bảo vệ tài khoản của bạn.</p>
+      </div>
 
-            toast.success('Đổi mật khẩu thành công!');
-            setCurrentPassword('');
-            setNewPassword('');
-            setConfirmNewPassword('');
-        } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể đổi mật khẩu.',
-            );
-        } finally {
-            setLoading(false);
-        }
-    };
+      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+        <div className="flex items-center gap-4 border-b border-gray-100 pb-5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-red-50 text-red-600 sm:h-14 sm:w-14">
+            <LockKeyhole size={26} aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-bold text-gray-900">Thay đổi mật khẩu</h2>
+            <p className="text-sm text-gray-500">Nhập mật khẩu hiện tại và mật khẩu mới (ít nhất 8 ký tự, gồm chữ hoa, chữ thường và chữ số).</p>
+          </div>
+        </div>
 
-    return (
-        <div className= "mx-auto max-w-3xl space-y-6" >
-        <div>
-        <p className="text-sm font-medium text-red-600" > BẢO MẬT TÀI KHOẢN </p>
-            < h1 className = "mt-1 text-2xl font-bold text-gray-900" >
-                Đổi mật khẩu
-                    </h1>
-                    < p className = "mt-2 text-sm text-gray-500" >
-                        Thay đổi mật khẩu để bảo vệ tài khoản của bạn.
-        </p>
-                            </div>
+        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+          <FormField
+            label="Mật khẩu hiện tại"
+            icon={Lock}
+            type="password"
+            autoComplete="current-password"
+            maxLength={100}
+            value={form.currentPassword}
+            onChange={(e) => update('currentPassword')(e.target.value)}
+            error={errors.currentPassword}
+          />
+          <FormField
+            label="Mật khẩu mới"
+            icon={KeyRound}
+            type="password"
+            autoComplete="new-password"
+            maxLength={100}
+            value={form.newPassword}
+            onChange={(e) => update('newPassword')(e.target.value)}
+            error={errors.newPassword}
+          />
+          <FormField
+            label="Xác nhận mật khẩu mới"
+            icon={KeyRound}
+            type="password"
+            autoComplete="new-password"
+            maxLength={100}
+            value={form.confirmNewPassword}
+            onChange={(e) => update('confirmNewPassword')(e.target.value)}
+            error={errors.confirmNewPassword}
+          />
 
-                            < section className = "rounded-2xl border border-gray-200 bg-white p-6 shadow-sm" >
-                                <div className="flex items-center gap-4 border-b border-gray-100 pb-5" >
-                                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600" >
-                                        <LockKeyhole size={ 27 } />
-                                            </div>
-                                            < div >
-                                            <h2 className="font-bold text-gray-900" > Thay đổi mật khẩu </h2>
-                                                < p className = "text-sm text-gray-500" >
-                                                    Nhập mật khẩu hiện tại và mật khẩu mới.
-            </p>
-                                                        </div>
-                                                        </div>
-
-                                                        < form onSubmit = { handleSubmit } className = "mt-6 space-y-5" >
-                                                            <PasswordField
-            id="currentPassword"
-    label = "Mật khẩu hiện tại"
-    value = { currentPassword }
-    onChange = { setCurrentPassword }
-        />
-
-        <PasswordField
-            id="newPassword"
-    label = "Mật khẩu mới"
-    value = { newPassword }
-    onChange = { setNewPassword }
-        />
-
-        <PasswordField
-            id="confirmNewPassword"
-    label = "Xác nhận mật khẩu mới"
-    value = { confirmNewPassword }
-    onChange = { setConfirmNewPassword }
-        />
-
-        <div className="flex justify-end border-t border-gray-100 pt-5" >
+          <div className="flex justify-end border-t border-gray-100 pt-5">
             <button
               type="submit"
-    disabled = { loading }
-    className = "flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-        <Save size={ 17 } />
-    { loading ? 'Đang cập nhật...' : 'Đổi mật khẩu' }
-    </button>
-        </div>
+              disabled={loading}
+              className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            >
+              <Save size={17} aria-hidden="true" />
+              {loading ? 'Đang cập nhật...' : 'Đổi mật khẩu'}
+            </button>
+          </div>
         </form>
-        </section>
-        </div>
-  );
-}
-
-function PasswordField({
-    id,
-    label,
-    value,
-    onChange,
-}: {
-    id: string;
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-}) {
-    return (
-        <div>
-        <label
-        htmlFor= { id }
-    className = "mb-2 block text-sm font-medium text-gray-700"
-        >
-    { label }
-        </label>
-        < input
-    id = { id }
-    type = "password"
-    value = { value }
-    onChange = {(event) => onChange(event.target.value)
-}
-autoComplete = "current-password"
-className = "w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-    />
+      </section>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 using System.Data;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Tournament;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -12,6 +13,19 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
 {
     private static readonly HashSet<string> ValidTypes = ["SingleElimination", "RoundRobin"];
     private static readonly HashSet<string> ValidStatuses = ["Draft", "OpenReg", "DrawCompleted", "InProgress", "Finished"];
+    private static readonly HashSet<string> CreatableStatuses = ["Draft", "OpenReg"];
+    private const int MinReputationToRegister = 60;
+    private const int MaxAthletesPerTeam = 10;
+
+    // Chuyển trạng thái hợp lệ; "Finished" dùng để kết thúc / đóng giải ở bất kỳ bước nào trước đó.
+    private static readonly Dictionary<string, string[]> AllowedTransitions = new()
+    {
+        ["Draft"] = ["OpenReg", "Finished"],
+        ["OpenReg"] = ["Draft", "DrawCompleted", "InProgress", "Finished"],
+        ["DrawCompleted"] = ["InProgress", "Finished"],
+        ["InProgress"] = ["Finished"],
+        ["Finished"] = []
+    };
 
     public async Task<List<TournamentDetailDto>> GetMyTournamentsAsync(int userId)
     {
@@ -64,8 +78,8 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
 
         if (!ValidTypes.Contains(request.TournamentType))
             errors.Add("Thể thức giải đấu không hợp lệ (SingleElimination hoặc RoundRobin).");
-        if (!ValidStatuses.Contains(request.Status))
-            errors.Add("Trạng thái giải đấu không hợp lệ.");
+        if (!CreatableStatuses.Contains(request.Status))
+            errors.Add("Giải đấu mới chỉ được tạo ở trạng thái Draft hoặc OpenReg.");
         if (request.MaxTeams is < 2 or > 64)
             errors.Add("Số lượng đội tối đa phải từ 2 đến 64 đội.");
         else if (request.TournamentType == "SingleElimination" && request.MaxTeams % 2 != 0)
@@ -75,10 +89,16 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             errors.Add("Lệ phí tham gia phải từ 0đ đến 100.000.000đ.");
         if (!string.IsNullOrWhiteSpace(request.PrizeDescription) && request.PrizeDescription.Trim().Length > 2000)
             errors.Add("Điều lệ và cơ cấu giải thưởng không được vượt quá 2000 ký tự.");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (request.StartDate < today)
+            errors.Add("Ngày bắt đầu thi đấu không được ở quá khứ.");
         if (request.EndDate < request.StartDate)
             errors.Add("Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
-        if (DateOnly.FromDateTime(request.RegistrationDeadline) > request.StartDate)
-            errors.Add("Hạn chót đăng ký không được vượt quá ngày khai mạc giải đấu.");
+        if (request.RegistrationDeadline <= DateTime.UtcNow)
+            errors.Add("Hạn chót đăng ký phải ở tương lai.");
+        // Đặc tả: hạn đăng ký < ngày bắt đầu <= ngày kết thúc.
+        if (DateOnly.FromDateTime(request.RegistrationDeadline) >= request.StartDate)
+            errors.Add("Hạn chót đăng ký phải trước ngày khai mạc giải đấu.");
 
         if (errors.Count > 0)
             throw new ValidationException(errors);
@@ -136,6 +156,13 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
         var tournament = await uow.Tournaments.GetByIdWithDetailsAsync(id)
             ?? throw new NotFoundException("Giải đấu", id);
 
+        if (cleanStatus == tournament.Status)
+            return ToDto(tournament);
+        if (!AllowedTransitions.TryGetValue(tournament.Status, out var nextStatuses) || !nextStatuses.Contains(cleanStatus))
+            throw new ConflictException($"Không thể chuyển giải đấu từ '{tournament.Status}' sang '{cleanStatus}'.");
+        if (cleanStatus == "Draft" && tournament.Teams.Any(t => t.Status != "Disqualified"))
+            throw new ConflictException("Giải đã có đội đăng ký, không thể chuyển về Draft.");
+
         if (!isAdmin)
         {
             var staffFacilityId = await uow.CheckIns.GetStaffFacilityIdAsync(staffUserId);
@@ -191,8 +218,8 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             foreach (var rawPhone in request.MemberPhones.Where(p => !string.IsNullOrWhiteSpace(p)))
             {
                 var digits = new string(rawPhone.Trim().Where(char.IsDigit).ToArray());
-                if (digits.Length is < 9 or > 15)
-                    validationErrors.Add($"Số điện thoại vận động viên '{rawPhone.Trim()}' không hợp lệ (cần 9–15 chữ số).");
+                if (!InputRules.IsVietnamPhone(InputRules.NormalizePhone(rawPhone)))
+                    validationErrors.Add($"Số điện thoại vận động viên '{rawPhone.Trim()}' không hợp lệ.");
             }
         }
 
@@ -232,8 +259,10 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             var captain = await uow.Users.GetWithProfileAsync(currentUserId)
                 ?? throw new NotFoundException("Người dùng", currentUserId);
 
-            if (captain.PlayerProfile is not null && captain.PlayerProfile.ReputationScore < 60)
-                throw new ValidationException(["Điểm uy tín của đội trưởng phải từ 60 trở lên để đăng ký giải đấu."]);
+            if (!captain.IsActive || captain.PlayerProfile is null)
+                throw new ForbiddenException("Chỉ tài khoản người chơi đang hoạt động được làm đội trưởng đăng ký giải.");
+            if (captain.PlayerProfile.ReputationScore < MinReputationToRegister)
+                throw new ValidationException([$"Điểm uy tín của đội trưởng phải từ {MinReputationToRegister} trở lên để đăng ký giải đấu."]);
 
             var existingAthleteUserIds = activeTeams
                 .SelectMany(t => t.Athletes)
@@ -251,52 +280,19 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
 
             if (request.MemberPhones is not null)
             {
-                var playerRole = await uow.Users.GetRoleByCodeAsync("PLAYER");
-                for (var idx = 0; idx < request.MemberPhones.Count; idx++)
+                foreach (var rawPhone in request.MemberPhones.Where(p => !string.IsNullOrWhiteSpace(p)))
                 {
-                    var rawPhone = request.MemberPhones[idx];
-                    if (string.IsNullOrWhiteSpace(rawPhone))
-                        continue;
-
-                    var phone = new string(rawPhone.Trim().Where(char.IsDigit).ToArray());
-                    if (phone.Length is < 9 or > 15)
-                        throw new ValidationException([$"Số điện thoại vận động viên '{rawPhone.Trim()}' không hợp lệ (cần 9–15 chữ số)."]);
-
-                    var customName = request.MemberNames is not null && idx < request.MemberNames.Count
-                        ? request.MemberNames[idx]?.Trim()
-                        : null;
-
-                    var member = await uow.Users.GetForLoginAsync(phone);
-                    if (member is null)
-                    {
-                        member = new User
-                        {
-                            FullName = !string.IsNullOrWhiteSpace(customName) ? customName : $"VĐV {phone}",
-                            PhoneNumber = phone,
-                            PasswordHash = "$2a$12$K5G0jRCM6bkKDn5OVeT3xuiZjRoUEjDaqlJd3RJjdJ0OBWiMfyU0S",
-                            IsActive = true,
-                            PlayerProfile = new Domain.Entities.Player.PlayerProfile
-                            {
-                                ReputationScore = 100,
-                                NumericSkillRating = 2.00m,
-                                SkillLevel = "Beginner",
-                                CurrentTier = "Bronze"
-                            },
-                            UserRole = playerRole is not null ? new UserRole { RoleId = playerRole.Id } : null
-                        };
-                        await uow.Users.AddAsync(member);
-                        await uow.SaveChangesAsync();
-                    }
-                    else if (!string.IsNullOrWhiteSpace(customName) && member.FullName.StartsWith("VĐV ", StringComparison.OrdinalIgnoreCase))
-                    {
-                        member.FullName = customName;
-                    }
+                    var phone = InputRules.NormalizePhone(rawPhone);
+                    // Không tự tạo tài khoản hộ: VĐV phải tự đăng ký tài khoản người chơi trước.
+                    var member = await uow.Users.GetForLoginAsync(phone)
+                        ?? throw new NotFoundException($"Không tìm thấy người chơi có số điện thoại {phone}. Vận động viên cần đăng ký tài khoản trước.");
+                    EnsureEligibleAthlete(member);
 
                     if (existingAthleteUserIds.Contains(member.Id))
                         throw new ConflictException($"Vận động viên '{member.FullName}' ({member.PhoneNumber}) đã đăng ký trong một đội khác của giải đấu này.");
 
                     if (addedUserIds.Add(member.Id))
-                        athleteUsers.Add((member, athleteUsers.Count == 0));
+                        athleteUsers.Add((member, false));
                 }
             }
 
@@ -307,18 +303,17 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
                     if (!addedUserIds.Add(memberId)) continue;
                     var member = await uow.Users.GetWithProfileAsync(memberId)
                         ?? throw new NotFoundException("Vận động viên", memberId);
+                    EnsureEligibleAthlete(member);
 
                     if (existingAthleteUserIds.Contains(member.Id))
                         throw new ConflictException($"Vận động viên '{member.FullName}' ({member.PhoneNumber}) đã đăng ký trong một đội khác của giải đấu này.");
 
-                    athleteUsers.Add((member, athleteUsers.Count == 0));
+                    athleteUsers.Add((member, false));
                 }
             }
 
-            if (athleteUsers.Count == 0)
-            {
-                throw new ConflictException($"Tài khoản '{captain.FullName}' đã đăng ký trong một đội khác của giải đấu này. Vui lòng nhập thêm SĐT vận động viên mới.");
-            }
+            if (athleteUsers.Count > MaxAthletesPerTeam)
+                throw new ValidationException([$"Một đội không được đăng ký quá {MaxAthletesPerTeam} vận động viên."]);
 
             var team = new TournamentTeam
             {
@@ -349,6 +344,15 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             await uow.RollbackTransactionAsync();
             throw;
         }
+    }
+
+    // Mục 3.4: uy tín < 60 bị khóa quyền đăng ký giải (áp dụng cho mọi vận động viên trong đội).
+    private static void EnsureEligibleAthlete(User member)
+    {
+        if (!member.IsActive || member.PlayerProfile is null)
+            throw new ValidationException([$"'{member.FullName}' ({member.PhoneNumber}) không phải tài khoản người chơi đang hoạt động."]);
+        if (member.PlayerProfile.ReputationScore < MinReputationToRegister)
+            throw new ValidationException([$"Vận động viên '{member.FullName}' có điểm uy tín dưới {MinReputationToRegister}, không thể đăng ký giải đấu."]);
     }
 
     private async Task<TournamentDetailDto> ToPaymentAwareDetailDtoAsync(Tournament tournament)

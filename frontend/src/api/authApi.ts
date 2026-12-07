@@ -76,9 +76,6 @@ export const authApi = {
 
   me: () => axiosInstance.get<ApiResponse<MeResponse>>('/auth/me').then((res) => res.data),
 
-  updateSportProfile: (sports: { sportId: number; skillLevel: string }[]) =>
-    axiosInstance.put('/auth/sport-profile', { sports }),
-
   updateAccount: (data: UpdateAccountRequest) =>
       axiosInstance
           .put<ApiResponse<MeResponse>>('/auth/me', data)

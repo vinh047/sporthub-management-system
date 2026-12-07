@@ -8,6 +8,20 @@ namespace SportHub.Application.Services;
 
 public class ReportService(IUnitOfWork uow) : IReportService
 {
+    /// <summary>
+    /// Admin xem mọi cơ sở; Staff chỉ xem cơ sở được phân công (kiểm ở server, không tin tham số facilityId).
+    /// </summary>
+    public async Task<int?> ResolveFacilityScopeAsync(int? requestedFacilityId, int userId, bool isAdmin)
+    {
+        var requested = requestedFacilityId is > 0 ? requestedFacilityId : null;
+        if (isAdmin) return requested;
+        var staffFacilityId = await uow.CheckIns.GetStaffFacilityIdAsync(userId)
+            ?? throw new ForbiddenException("Nhân viên chưa được phân công cơ sở.");
+        if (requested.HasValue && requested.Value != staffFacilityId)
+            throw new ForbiddenException("Bạn chỉ được xem báo cáo của cơ sở được phân công.");
+        return staffFacilityId;
+    }
+
     public async Task<RevenueReportResponse> GetRevenueReportAsync(
         int? facilityId,
         DateOnly from,
@@ -98,6 +112,32 @@ public class ReportService(IUnitOfWork uow) : IReportService
         var tournamentRevenue = tournaments.Sum(GetTournamentRevenue);
         var socialRevenue = socialSessions.Sum(GetSocialSessionRevenue);
         var totalRevenue = bookingRevenue + tournamentRevenue + socialRevenue;
+
+        // Phân rã theo nguồn: Online / POS (đơn do nhân viên tạo tại quầy) / Social / Giải đấu.
+        var onlineDetails = enrichedDetails.Where(x => x.Detail.Booking.CreatedByStaffId == null).ToList();
+        var posDetails = enrichedDetails.Where(x => x.Detail.Booking.CreatedByStaffId != null).ToList();
+        List<SportHub.Domain.Entities.Social.SocialParticipant> countedParticipants = onlyPeakHours
+            ? []
+            : socialSessions.SelectMany(ss => ss.Participants).Where(p => p.Status != "Cancelled" && p.PaidAmount > 0).ToList();
+        List<int> paidTeamIds = onlyPeakHours ? [] : paidTeamAmountByTeamId.Keys.ToList();
+        var sourceBreakdown = new List<RevenueSourceBreakdown>
+        {
+            new("Online", "Đặt sân trực tuyến", onlineDetails.Sum(x => x.NetRevenue), onlineDetails.Select(x => x.Detail.BookingId).Distinct().Count()),
+            new("POS", "Đặt sân tại quầy (POS)", posDetails.Sum(x => x.NetRevenue), posDetails.Select(x => x.Detail.BookingId).Distinct().Count()),
+            new("Social", "Vé buổi Social", socialRevenue, countedParticipants.Count),
+            new("Tournament", "Lệ phí giải đấu", tournamentRevenue, tournaments.Sum(t => t.Teams.Count(tm => tm.Status != "Disqualified" && paidTeamAmountByTeamId.ContainsKey(tm.Id))))
+        };
+
+        // Phân rã theo phương thức thanh toán (tiền đã thu qua giao dịch Confirmed).
+        var payments = await uow.Reports.GetConfirmedPaymentsAsync(
+            enrichedDetails.Select(x => x.Detail.BookingId).Distinct().ToList(),
+            countedParticipants.Select(p => p.Id).ToList(),
+            paidTeamIds);
+        var paymentMethodBreakdown = payments
+            .GroupBy(pt => new { pt.PaymentMethod.MethodCode, pt.PaymentMethod.MethodName })
+            .Select(g => new PaymentMethodRevenueBreakdown(g.Key.MethodCode, g.Key.MethodName, g.Sum(x => x.Amount), g.Count()))
+            .OrderByDescending(x => x.Amount)
+            .ToList();
 
         // 1. Thống kê theo từng ngày (DailyBreakdown)
         var dailyBreakdown = new List<DailyRevenue>();
@@ -215,7 +255,9 @@ public class ReportService(IUnitOfWork uow) : IReportService
             PeakBookedSlots: peakBookedSlots,
             FacilityBreakdown: facilityBreakdown,
             SportBreakdown: sportBreakdown,
-            PeakHourBreakdown: peakHourBreakdown);
+            PeakHourBreakdown: peakHourBreakdown,
+            SourceBreakdown: sourceBreakdown,
+            PaymentMethodBreakdown: paymentMethodBreakdown);
     }
 
     public async Task<OccupancyReportResponse> GetOccupancyReportAsync(
@@ -477,7 +519,7 @@ public class ReportService(IUnitOfWork uow) : IReportService
         if (rule is not null)
             return rule.IsPeakHour;
 
-        return slot.IsDefaultPeak || (slot.StartTime.Hour >= 17 && slot.StartTime.Hour < 21);
+        return slot.IsDefaultPeak || (slot.StartTime.Hour >= 17 && slot.StartTime.Hour < 22);
     }
 
     private static double CalculateRate(int occupied, int total)

@@ -62,7 +62,8 @@ public class NotificationService(
         // 5. Gửi thông báo real-time qua SignalR
         try
         {
-            await publisher.SendToUserAsync(userId, title, content);
+            await publisher.SendNotificationAsync(userId, new NotificationResponse(
+                notification.Id, title, content, false, notification.CreatedAt));
         }
         catch (Exception exception)
         {
@@ -90,6 +91,16 @@ public class NotificationService(
             x.IsRead,
             x.CreatedAt
         ));
+    }
+
+    public async Task<int> MarkAllAsReadAsync(int userId)
+    {
+        var unread = await uow.UserNotifications.GetUnreadByUserIdAsync(userId);
+        foreach (var notification in unread)
+            notification.IsRead = true;
+        if (unread.Count > 0)
+            await uow.SaveChangesAsync();
+        return unread.Count;
     }
 
     public async Task<bool> MarkAsReadAsync(int notificationId, int userId)

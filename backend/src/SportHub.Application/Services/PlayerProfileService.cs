@@ -1,4 +1,5 @@
-﻿using SportHub.Application.DTOs.Player;
+﻿using SportHub.Application.Common;
+using SportHub.Application.DTOs.Player;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Player;
@@ -45,27 +46,31 @@ public class PlayerProfileService(
             throw new NotFoundException("Hồ sơ người chơi", userId);
         }
 
+        var errors = new List<string>();
+        InputRules.ValidateDateOfBirth(request.DateOfBirth, errors);
+
         var skillLevel = request.SkillLevel?.Trim();
-
-        if (string.IsNullOrWhiteSpace(skillLevel))
+        if (!string.IsNullOrEmpty(skillLevel) &&
+            !string.Equals(skillLevel, profile.SkillLevel, StringComparison.Ordinal))
         {
-            throw new ArgumentException("Trình độ người chơi không được để trống.");
+            if (!AllowedSkillLevels.Contains(skillLevel))
+                errors.Add("Trình độ phải là Beginner, Intermediate, Advanced hoặc Pro.");
+            // Trình độ do AI Rating hiệu chỉnh sau mỗi trận; chỉ được tự khai báo khi chưa có trận nào.
+            else if (profile.TotalMatchesPlayed > 0)
+                errors.Add("Trình độ đã được hệ thống AI hiệu chỉnh theo kết quả thi đấu, không thể tự thay đổi.");
         }
 
-        if (!AllowedSkillLevels.Contains(skillLevel))
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
+
+        if (!string.IsNullOrEmpty(skillLevel) &&
+            !string.Equals(skillLevel, profile.SkillLevel, StringComparison.Ordinal))
         {
-            throw new ArgumentException(
-                "Trình độ phải là Beginner, Intermediate, Advanced hoặc Pro.");
+            // Giữ nhãn và điểm số khớp nhau: điểm khởi điểm là mốc dưới của dải trình độ.
+            profile.NumericSkillRating = SkillRatingPolicy.InitialRating(skillLevel);
+            profile.SkillLevel = SkillRatingPolicy.Level(profile.NumericSkillRating);
         }
 
-        // Kiểm tra ngày sinh không được nằm trong tương lai
-        if (request.DateOfBirth.HasValue &&
-            request.DateOfBirth.Value > DateOnly.FromDateTime(DateTime.UtcNow))
-        {
-            throw new ArgumentException("Ngày sinh không được lớn hơn ngày hiện tại.");
-        }
-
-        profile.SkillLevel = skillLevel;
         profile.DateOfBirth = request.DateOfBirth;
 
         await uow.SaveChangesAsync();
@@ -189,6 +194,19 @@ public class PlayerProfileService(
         }
 
         user.IsActive = request.IsActive;
+
+        // Uy tín < 40 sẽ bị khoá lại ngay khi đăng nhập; Admin mở khoá thì khôi phục về mức tối thiểu 40.
+        if (request.IsActive && user.PlayerProfile.ReputationScore < ReputationRules.AccountLockThreshold)
+        {
+            var delta = ReputationRules.AccountLockThreshold - user.PlayerProfile.ReputationScore;
+            user.PlayerProfile.ReputationScore = ReputationRules.AccountLockThreshold;
+            user.PlayerProfile.ReputationHistories.Add(new ReputationHistory
+            {
+                UserId = userId,
+                ScoreDelta = delta,
+                Reason = "Admin mở khoá tài khoản (khôi phục uy tín tối thiểu 40)"
+            });
+        }
 
         uow.Users.Update(user);
 

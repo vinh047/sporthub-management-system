@@ -106,6 +106,15 @@ public class BookingConfiguration : IEntityTypeConfiguration<Domain.Entities.Boo
             .WithMany()
             .HasForeignKey(b => b.UserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // Mỗi voucher chỉ gắn với tối đa một đơn đặt sân.
+        builder.HasOne(b => b.UserVoucher)
+            .WithMany()
+            .HasForeignKey(b => b.UserVoucherId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(b => b.UserVoucherId)
+            .IsUnique()
+            .HasFilter("[UserVoucherId] IS NOT NULL");
     }
 }
 

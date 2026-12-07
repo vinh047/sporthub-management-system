@@ -14,7 +14,10 @@ export type CourtSlotStatus =
   | 'Held'
   | 'Confirmed'
   | 'Social'
+  | 'Tournament'
   | 'Maintenance'
+  | 'InUse'
+  | 'Closed'
   | 'Unavailable';
 
 export interface SlotAvailability {
@@ -43,8 +46,10 @@ export interface Booking {
   bookingCode: string;
   status: BookingStatus | string;
   totalAmount: number;
+  originalAmount?: number;
   discountAmount?: number;
   finalAmount?: number;
+  promoCode?: string | null;
   holdExpiresAt: string | null;
   details: BookingDetail[];
   paymentStatus?: string | null;
@@ -67,6 +72,20 @@ export interface VnPayPaymentLink {
   bookingCode: string;
   paymentUrl: string;
   expiresAt: string;
+}
+
+export interface VietQrPayment {
+  bookingId: number;
+  bookingCode: string;
+  totalAmount: number;
+  discountAmount: number;
+  amount: number;
+  bankId: string;
+  accountNo: string;
+  accountName: string;
+  transferContent: string;
+  qrImageUrl: string;
+  holdExpiresAt: string | null;
 }
 
 export const bookingCatalog = {
@@ -107,7 +126,7 @@ export const bookingApi = {
           : Array.from({ length: 17 }, (_, index) => {
               const startHour = 6 + index;
               const endHour = startHour + 1;
-              const isPeakHour = startHour >= 17 && endHour <= 21;
+              const isPeakHour = startHour >= 17 && endHour <= 22;
               return {
                 timeSlotId: index + 1,
                 startTime: `${String(startHour).padStart(2, '0')}:00:00`,
@@ -134,6 +153,18 @@ export const bookingApi = {
 
   createVnPayPayment: async (bookingId: number) => {
     const response = await axiosInstance.post<ApiResponse<VnPayPaymentLink>>(`/payment/bookings/${bookingId}/vnpay`);
+    return requireData(response.data);
+  },
+
+  /** Tạo mã VietQR động đúng số tiền cuối cùng của đơn */
+  createVietQr: async (bookingId: number) => {
+    const response = await axiosInstance.post<ApiResponse<VietQrPayment>>(`/payment/bookings/${bookingId}/vietqr`);
+    return requireData(response.data);
+  },
+
+  /** Giả lập ngân hàng báo đã nhận chuyển khoản (UC28) */
+  confirmVietQr: async (bookingId: number) => {
+    const response = await axiosInstance.post<ApiResponse<BookingPaymentStatus>>(`/payment/bookings/${bookingId}/vietqr/confirm`);
     return requireData(response.data);
   },
 

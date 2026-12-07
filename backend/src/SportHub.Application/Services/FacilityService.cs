@@ -1,3 +1,4 @@
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Facility;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -10,7 +11,14 @@ public class FacilityService(IUnitOfWork uow) : IFacilityService
 {
     public async Task<FacilityResponse> CreateFacilityAsync(CreateFacilityRequest request)
     {
-        ValidateHours(request.OpenTime, request.CloseTime);
+        var errors = new List<string>();
+        ValidateName(request.Name, errors);
+        ValidateAddress(request.Address, errors);
+        ValidateHotline(request.Hotline, errors);
+        ValidateHours(request.OpenTime, request.CloseTime, errors);
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
+
         var name = request.Name.Trim();
         if (await uow.Facilities.FacilityNameExistsAsync(name))
             throw new ConflictException($"Tên cơ sở '{name}' đã tồn tại.");
@@ -30,7 +38,13 @@ public class FacilityService(IUnitOfWork uow) : IFacilityService
         var facility = await uow.Facilities.GetByIdAsync(id) ?? throw new NotFoundException("Cơ sở", id);
         var open = request.OpenTime ?? facility.OpenTime;
         var close = request.CloseTime ?? facility.CloseTime;
-        ValidateHours(open, close);
+        var errors = new List<string>();
+        if (request.Name is not null) ValidateName(request.Name, errors);
+        if (request.Address is not null) ValidateAddress(request.Address, errors);
+        if (request.Hotline is not null) ValidateHotline(request.Hotline, errors);
+        ValidateHours(open, close, errors);
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
         if (request.Name is not null)
         {
             var name = request.Name.Trim();
@@ -128,8 +142,29 @@ public class FacilityService(IUnitOfWork uow) : IFacilityService
         return (code, name);
     }
 
-    private static void ValidateHours(TimeOnly open, TimeOnly close)
+    private static void ValidateName(string? name, ICollection<string> errors)
     {
-        if (open >= close) throw new ValidationException(["Giờ mở cửa phải trước giờ đóng cửa."]);
+        var trimmed = name?.Trim() ?? string.Empty;
+        if (trimmed.Length is < 2 or > 200)
+            errors.Add("Tên cơ sở phải từ 2 đến 200 ký tự.");
+    }
+
+    private static void ValidateAddress(string? address, ICollection<string> errors)
+    {
+        var trimmed = address?.Trim() ?? string.Empty;
+        if (trimmed.Length is < 5 or > 500)
+            errors.Add("Địa chỉ phải từ 5 đến 500 ký tự.");
+    }
+
+    private static void ValidateHotline(string? hotline, ICollection<string> errors)
+    {
+        if (!PhoneNumberRules.IsValidHotline(hotline))
+            errors.Add("Hotline không hợp lệ (số di động, số cố định hoặc tổng đài 1800/1900).");
+    }
+
+    private static void ValidateHours(TimeOnly open, TimeOnly close, ICollection<string> errors)
+    {
+        if (open >= close)
+            errors.Add("Giờ đóng cửa phải sau giờ mở cửa.");
     }
 }

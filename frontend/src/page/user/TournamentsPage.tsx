@@ -18,7 +18,8 @@ import { useAuthStore } from '../../store/authStore';
 import TournamentTeamPayment from './TournamentTeamPayment';
 import { Badge, Button, Dialog, Input, Select } from '../../components/ui';
 import type { BadgeVariant } from '../../components/ui';
-import { EmptyState, LoadingState } from '../../components/shared';
+import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
+import { normalizePhone, VN_PHONE_REGEX } from '../../utils/validation';
 import { tournamentStatusLabels, tournamentTeamStatusLabels } from '../../utils/tournamentStatus';
 
 const STATUS_BADGE: Record<string, BadgeVariant> = {
@@ -54,6 +55,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
   const [searchQuery, setSearchQuery] = useState('');
   const [tournaments, setTournaments] = useState<TournamentDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [meProfile, setMeProfile] = useState<MeResponse | null>(null);
 
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -136,6 +138,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
 
   const loadTournaments = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await tournamentApi.getAll({
         facilityId: facilityId ? Number(facilityId) : undefined,
@@ -144,7 +147,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
       });
       setTournaments(data);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      setLoadError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -215,11 +218,10 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
 
     const nextMemberErrors: Record<number, { name?: string; phone?: string }> = {};
     const seenPhones = new Set<string>();
-    const phoneRegex = /^0\d{8,10}$/;
 
     members.forEach((m, idx) => {
       const cleanName = m.name.trim();
-      const cleanPhone = m.phone.trim().replace(/\s+/g, '');
+      const cleanPhone = normalizePhone(m.phone);
       const rowErr: { name?: string; phone?: string } = {};
 
       if (cleanName && !cleanPhone) {
@@ -231,8 +233,11 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
         valid = false;
       }
       if (cleanPhone) {
-        if (!phoneRegex.test(cleanPhone)) {
-          rowErr.phone = 'SĐT không hợp lệ (9–11 chữ số, bắt đầu bằng 0).';
+        if (!VN_PHONE_REGEX.test(cleanPhone)) {
+          rowErr.phone = 'SĐT gồm 10 chữ số, bắt đầu bằng 0.';
+          valid = false;
+        } else if (user?.phoneNumber && cleanPhone === normalizePhone(user.phoneNumber)) {
+          rowErr.phone = 'Đây là SĐT của đội trưởng, không cần nhập lại.';
           valid = false;
         } else if (seenPhones.has(cleanPhone)) {
           rowErr.phone = 'SĐT bị trùng trong đội.';
@@ -252,11 +257,11 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
 
   const handleRegisterSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!registerTarget || !validateRegisterForm()) return;
+    if (submittingTeam || !registerTarget || !validateRegisterForm()) return;
     setSubmittingTeam(true);
     try {
       const validMembers = members
-        .map((m) => ({ name: m.name.trim(), phone: m.phone.trim().replace(/\s+/g, '') }))
+        .map((m) => ({ name: m.name.trim(), phone: normalizePhone(m.phone) }))
         .filter((m) => m.phone.length > 0);
       const res = await tournamentApi.registerTeam(registerTarget.id, {
         teamName: teamName.trim(),
@@ -329,6 +334,11 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
       {/* Danh sách Giải đấu */}
       {loading ? (
         <LoadingState label="Đang tải danh sách giải đấu…" />
+      ) : loadError ? (
+        <ErrorState
+          message={loadError}
+          action={<Button type="button" variant="outline" onClick={() => void loadTournaments()}>Thử lại</Button>}
+        />
       ) : filteredTournaments.length === 0 ? (
         <EmptyState
           icon={Trophy}
@@ -345,7 +355,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
             return (
               <article
                 key={t.id}
-                className="flex min-w-0 flex-col justify-between rounded-card border border-border bg-surface-raised p-5 transition-colors hover:border-primary/30"
+                className="flex min-w-0 flex-col justify-between rounded-card border border-border bg-surface-raised p-4 transition-colors sm:p-5 hover:border-primary/30"
               >
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -358,7 +368,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                   </div>
 
                   <div>
-                    <h3 className="text-xl font-bold text-foreground">{t.name}</h3>
+                    <h3 className="break-words text-xl font-bold text-foreground">{t.name}</h3>
                     <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
                       <Building size={15} /> {t.facilityName}
                     </p>
@@ -438,7 +448,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
           <LoadingState label="Đang tải chi tiết giải đấu…" />
         ) : (
           <div className="space-y-5">
-            <nav className="grid grid-cols-3 gap-2 rounded-card border border-border bg-surface p-1.5 text-xs font-semibold">
+            <nav aria-label="Thông tin giải đấu" className="grid grid-cols-1 gap-1.5 rounded-card sm:grid-cols-3 sm:gap-2 border border-border bg-surface p-1.5 text-xs font-semibold">
               {[
                 { key: 'rules', label: 'Điều lệ & Giải thưởng' },
                 { key: 'teams', label: `Đội đăng ký (${selectedDetail.teams.length}/${selectedDetail.maxTeams})` },
@@ -448,7 +458,8 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                   key={item.key}
                   type="button"
                   onClick={() => setDetailTab(item.key as typeof detailTab)}
-                  className={`rounded-control py-2 px-3 transition-colors ${
+                  aria-pressed={detailTab === item.key}
+                  className={`min-h-10 rounded-control py-2 px-3 transition-colors ${
                     detailTab === item.key
                       ? 'border border-primary/20 bg-surface-raised text-primary shadow-design-sm'
                       : 'text-muted hover:bg-surface-raised'
@@ -488,9 +499,9 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2">
                     {selectedDetail.teams.map((team) => (
-                      <div key={team.id} className="rounded-control border border-border bg-surface-raised p-4 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-foreground">
+                      <div key={team.id} className="min-w-0 rounded-control border border-border bg-surface-raised p-4 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 break-words font-semibold text-foreground">
                             {team.seedNumber != null ? `#${team.seedNumber} · ` : ''}{team.teamName}
                           </span>
                           <Badge variant={team.status === 'Approved' ? 'primary' : 'neutral'}>
@@ -500,8 +511,8 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                         <ul className="space-y-1 border-t border-border pt-2 text-xs text-muted">
                           {team.athletes.map((a) => (
                             <li key={a.id} className="flex items-center justify-between">
-                              <span className="flex items-center gap-1.5 text-foreground">
-                                {a.isCaptain && <Crown size={13} className="text-primary" />}
+                              <span className="flex min-w-0 items-center gap-1.5 break-words text-foreground">
+                                {a.isCaptain && <Crown size={13} className="shrink-0 text-primary" aria-hidden="true" />}
                                 {a.fullName} {a.isCaptain ? '(Đội trưởng)' : ''}
                               </span>
                             </li>
@@ -549,9 +560,9 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
         size="lg"
       >
         {registerTarget && (
-          <form onSubmit={handleRegisterSubmit} className="space-y-4">
+          <form onSubmit={handleRegisterSubmit} noValidate className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface p-3.5 text-sm">
-              <span>
+              <span className="min-w-0 break-words">
                 Đội trưởng: <strong>{user?.fullName}</strong> ({user?.phoneNumber})
               </span>
               <Badge variant={captainEligible ? 'primary' : 'error'}>
@@ -574,10 +585,11 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                 setTeamNameError(undefined);
               }}
               placeholder="VD: Saigon Smashers"
+              maxLength={80}
             />
 
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-foreground">
                   Vận động viên cùng đội ({members.length}/8)
                 </span>
@@ -585,6 +597,8 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="min-h-10"
+                  disabled={members.length >= 8}
                   onClick={() =>
                     members.length < 8 && setMembers((prev) => [...prev, { name: '', phone: '' }])
                   }
@@ -603,12 +617,17 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                         error={rowErr?.name}
                         onChange={(e) => handleMemberChange(idx, 'name', e.target.value)}
                         placeholder={`Họ tên VĐV #${idx + 2}`}
+                        aria-label={`Họ tên vận động viên ${idx + 2}`}
+                        maxLength={80}
                       />
                     </div>
                     <div className="flex items-start gap-2 sm:col-span-7">
-                      <div className="flex-1">
+                      <div className="min-w-0 flex-1">
                         <Input
                           type="tel"
+                          inputMode="tel"
+                          maxLength={15}
+                          aria-label={`Số điện thoại vận động viên ${idx + 2}`}
                           value={member.phone}
                           error={rowErr?.phone}
                           onChange={(e) => handleMemberChange(idx, 'phone', e.target.value)}
@@ -619,9 +638,14 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={() => setMembers((prev) => prev.filter((_, i) => i !== idx))}
+                          aria-label={`Xóa vận động viên ${idx + 2}`}
+                          className="h-10 w-10 shrink-0 px-0"
+                          onClick={() => {
+                            setMembers((prev) => prev.filter((_, i) => i !== idx));
+                            setMemberErrors({});
+                          }}
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={15} aria-hidden="true" />
                         </Button>
                       )}
                     </div>
@@ -639,7 +663,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
               </strong>
             </div>
 
-            <label className="flex items-start gap-2.5 text-xs text-muted cursor-pointer">
+            <label className="flex min-h-10 items-start gap-2.5 text-sm text-muted cursor-pointer">
               <input
                 type="checkbox"
                 checked={agreedRules}
@@ -647,14 +671,14 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
                   setAgreedRules(e.target.checked);
                   if (e.target.checked) setAgreedError(null);
                 }}
-                className="mt-0.5 rounded border-border text-primary"
+                className="mt-0.5 h-5 w-5 shrink-0 rounded border-border text-primary"
               />
               <span>Tôi đã đọc điều lệ giải đấu và cam kết đội có mặt đúng giờ thi đấu.</span>
             </label>
-            {agreedError && <p className="text-xs text-error">{agreedError}</p>}
+            {agreedError && <p role="alert" className="text-sm text-error">{agreedError}</p>}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setRegisterModalOpen(false)}>
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+              <Button type="button" variant="outline" disabled={submittingTeam} onClick={() => setRegisterModalOpen(false)}>
                 Hủy
               </Button>
               <Button type="submit" loading={submittingTeam} disabled={!captainEligible}>
@@ -672,7 +696,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <PublicSiteHeader />
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">{content}</main>
+      <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-4 py-6 sm:py-8">{content}</main>
       <PublicSiteFooter />
     </div>
   );

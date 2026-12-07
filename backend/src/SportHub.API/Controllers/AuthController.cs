@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using SportHub.API.Extensions;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Auth;
 using SportHub.Application.Interfaces.Services;
@@ -11,6 +13,7 @@ public class AuthController(IAuthService authService) : ApiControllerBase
 {
     /// <summary>Đăng ký tài khoản Player mới</summary>
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
     public async Task<ActionResult<BaseResponse<AuthResponse>>> Register([FromBody] RegisterRequest request)
     {
         var result = await authService.RegisterAsync(request);
@@ -19,6 +22,7 @@ public class AuthController(IAuthService authService) : ApiControllerBase
 
     /// <summary>Đăng nhập (Player, Staff, Admin)</summary>
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
     public async Task<ActionResult<BaseResponse<AuthResponse>>> Login([FromBody] LoginRequest request)
     {
         var result = await authService.LoginAsync(request);
@@ -30,16 +34,6 @@ public class AuthController(IAuthService authService) : ApiControllerBase
     [Authorize]
     public async Task<ActionResult<BaseResponse<MeResponse>>> Me()
         => Ok(BaseResponse<MeResponse>.Ok(await authService.GetMeAsync(RequiredUserId)));
-
-    /// <summary>Cập nhật hồ sơ thể thao (môn + trình độ)</summary>
-    [HttpPut("sport-profile")]
-    [Authorize]
-    public async Task<ActionResult<BaseResponse>> UpdateSportProfile([FromBody] UpdateSportProfileRequest request)
-    {
-        await authService.UpdateSportProfileAsync(RequiredUserId, request);
-        return Ok(BaseResponse.Ok("Cập nhật hồ sơ thành công!"));
-    }
-
 
     /// <summary>Cập nhật họ tên và số điện thoại</summary>
     [HttpPut("me")]
@@ -61,6 +55,7 @@ public class AuthController(IAuthService authService) : ApiControllerBase
     /// <summary>Đổi mật khẩu tài khoản</summary>
     [HttpPut("change-password")]
     [Authorize]
+    [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
     public async Task<ActionResult<BaseResponse>> ChangePassword(
         [FromBody] ChangePasswordRequest request)
     {
@@ -77,6 +72,7 @@ public class AuthController(IAuthService authService) : ApiControllerBase
     // Yêu cầu mã OTP đặt lại mật khẩu
     [HttpPost("forgot-password")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
     public async Task<ActionResult<BaseResponse>> ForgotPassword(
         [FromBody] ForgotPasswordRequest request)
     {
@@ -90,6 +86,7 @@ public class AuthController(IAuthService authService) : ApiControllerBase
     // Đặt lại mật khẩu bằng OTP
     [HttpPost("reset-password")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
     public async Task<ActionResult<BaseResponse>> ResetPassword(
         [FromBody] ResetPasswordRequest request)
     {

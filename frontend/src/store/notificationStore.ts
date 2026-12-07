@@ -13,6 +13,7 @@ interface NotificationState {
 
     fetchNotifications: () => Promise<void>;
     markAsRead: (id: number) => Promise<void>;
+    markAllAsRead: () => Promise<void>;
 }
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
@@ -38,6 +39,22 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
                     ? error.message
                     : 'Không thể tải thông báo.',
                 isLoading: false,
+            });
+        }
+    },
+
+    markAllAsRead: async () => {
+        try {
+            await notificationApi.markAllAsRead();
+            set({
+                notifications: get().notifications.map(item => ({ ...item, isRead: true })),
+                unreadCount: 0,
+            });
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Không thể đánh dấu tất cả đã đọc.',
             });
         }
     },

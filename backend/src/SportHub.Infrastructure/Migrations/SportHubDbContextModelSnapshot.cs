@@ -343,6 +343,9 @@ namespace SportHub.Infrastructure.Migrations
                     b.Property<int?>("UserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UserVoucherId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BookingCode")
@@ -351,6 +354,10 @@ namespace SportHub.Infrastructure.Migrations
                     b.HasIndex("CreatedByStaffId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserVoucherId")
+                        .IsUnique()
+                        .HasFilter("[UserVoucherId] IS NOT NULL");
 
                     b.ToTable("Bookings");
                 });
@@ -1751,9 +1758,16 @@ namespace SportHub.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SportHub.Domain.Entities.Loyalty.UserVoucher", "UserVoucher")
+                        .WithMany()
+                        .HasForeignKey("UserVoucherId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("CreatedByStaff");
 
                     b.Navigation("User");
+
+                    b.Navigation("UserVoucher");
                 });
 
             modelBuilder.Entity("SportHub.Domain.Entities.Booking.BookingCancellation", b =>

@@ -1,5 +1,5 @@
-
 using Microsoft.EntityFrameworkCore;
+using SportHub.Application.Common;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Enums;
@@ -24,6 +24,8 @@ public class BookingRepository(SportHubDbContext context)
         => _dbSet
             .Include(b => b.Details)
                 .ThenInclude(d => d.TimeSlot)
+            .Include(b => b.UserVoucher)
+                .ThenInclude(v => v!.Promotion)
             .FirstOrDefaultAsync(b => b.Id == bookingId);
 
     public async Task<Booking?> GetByIdWithDetailsAsync(int id)
@@ -34,13 +36,18 @@ public class BookingRepository(SportHubDbContext context)
                     .ThenInclude(c => c.Facility)
             .Include(b => b.Details)
                 .ThenInclude(d => d.TimeSlot)
+            .Include(b => b.Details)
+                .ThenInclude(d => d.CheckInLogs)
             .Include(b => b.PaymentTransactions)
                 .ThenInclude(p => p.PaymentMethod)
             .Include(b => b.Cancellation)
+            .Include(b => b.UserVoucher)
+                .ThenInclude(v => v!.Promotion)
             .FirstOrDefaultAsync(b => b.Id == id);
 
     public async Task<IEnumerable<Booking>> GetUserBookingsAsync(int userId)
         => await _dbSet
+            .AsNoTracking()
             .Where(b => b.UserId == userId)
             .Include(b => b.Details)
                 .ThenInclude(d => d.Court)
@@ -50,6 +57,8 @@ public class BookingRepository(SportHubDbContext context)
             .Include(b => b.PaymentTransactions)
                 .ThenInclude(p => p.PaymentMethod)
             .Include(b => b.Cancellation)
+            .Include(b => b.UserVoucher)
+                .ThenInclude(v => v!.Promotion)
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
 
@@ -69,6 +78,11 @@ public class BookingRepository(SportHubDbContext context)
 
     public async Task LockSlotAsync(int courtId, DateOnly playDate, int timeSlotId)
     {
+        // Khóa phạm vi (court, ngày, slot) trong transaction Serializable để hai lượt giữ chỗ
+        // cùng lúc phải xếp hàng. Bộ nhớ trong (test) không hỗ trợ SQL thô nên bỏ qua.
+        if (!_context.Database.IsRelational())
+            return;
+
         _ = await _context.Database
             .SqlQuery<int>(
                 $"SELECT 1 AS [Value] FROM [BookingDetails] WITH (UPDLOCK, HOLDLOCK) WHERE [CourtId] = {courtId} AND [PlayDate] = {playDate} AND [TimeSlotId] = {timeSlotId}")
@@ -80,7 +94,7 @@ public class BookingRepository(SportHubDbContext context)
         DateOnly playDate,
         int timeSlotId)
     {
-        return await GetSlotStatusAsync(courtId, playDate, timeSlotId) == "Available";
+        return await GetSlotStatusAsync(courtId, playDate, timeSlotId) == SlotStatuses.Available;
     }
 
     public async Task<string> GetSlotStatusAsync(
@@ -88,13 +102,21 @@ public class BookingRepository(SportHubDbContext context)
         DateOnly playDate,
         int timeSlotId)
     {
-        // 1. Kiểm tra sân có đang hoạt động không.
-        var courtIsActive = await _context.Courts
+        // 1. Sân và cơ sở phải đang hoạt động.
+        var court = await _context.Courts
             .AsNoTracking()
-            .AnyAsync(court => court.Id == courtId && court.IsActive);
+            .Where(item => item.Id == courtId)
+            .Select(item => new
+            {
+                item.IsActive,
+                FacilityIsActive = item.Facility.IsActive,
+                item.Facility.OpenTime,
+                item.Facility.CloseTime
+            })
+            .FirstOrDefaultAsync();
 
-        if (!courtIsActive)
-            return "Unavailable";
+        if (court is null || !court.IsActive || !court.FacilityIsActive)
+            return SlotStatuses.Unavailable;
 
         // 2. Lấy thông tin khung giờ.
         var slot = await _context.TimeSlots
@@ -103,11 +125,11 @@ public class BookingRepository(SportHubDbContext context)
                 s.Id == timeSlotId || s.SlotIndex == timeSlotId);
 
         if (slot is null)
-            return "Unavailable";
+            return SlotStatuses.Unavailable;
 
         var now = DateTime.UtcNow;
 
-        // 3. Kiểm tra booking đang giữ chỗ hoặc đã xác nhận.
+        // 3. Đơn đang giữ chỗ (còn hạn), đã xác nhận, đang sử dụng hoặc đã hoàn thành.
         var occupiedStatus = await _context.BookingDetails
             .Where(d =>
                 d.CourtId == courtId &&
@@ -124,14 +146,20 @@ public class BookingRepository(SportHubDbContext context)
                 d.Booking.BookingStatus != BookingStatus.Held)
             .Select(d =>
                 d.Booking.BookingStatus == BookingStatus.Held
-                    ? "Held"
-                    : "Confirmed")
+                    ? SlotStatuses.Held
+                    : d.Booking.BookingStatus == BookingStatus.Confirmed && d.CheckInLogs.Any()
+                        ? SlotStatuses.InUse
+                        : SlotStatuses.Confirmed)
             .FirstOrDefaultAsync();
 
         if (occupiedStatus is not null)
             return occupiedStatus;
 
-        // 4. Kiểm tra lịch bảo trì có giao với khung giờ.
+        // 4. Ngoài giờ mở cửa của cơ sở.
+        if (slot.StartTime < court.OpenTime || slot.EndTime > court.CloseTime)
+            return SlotStatuses.Closed;
+
+        // 5. Lịch bảo trì giao với khung giờ.
         var maintenanceConflict = await _context.CourtMaintenances
             .AnyAsync(m =>
                 m.CourtId == courtId &&
@@ -140,9 +168,9 @@ public class BookingRepository(SportHubDbContext context)
                 m.EndTime > slot.StartTime);
 
         if (maintenanceConflict)
-            return "Maintenance";
+            return SlotStatuses.Maintenance;
 
-        // 5. Kiểm tra buổi Social chiếm dụng sân.
+        // 6. Buổi Social chiếm dụng sân.
         var socialConflict = await _context.SocialSessionCourts
             .AnyAsync(sc =>
                 sc.CourtId == courtId &&
@@ -153,9 +181,9 @@ public class BookingRepository(SportHubDbContext context)
                 sc.Session.EndTime > slot.StartTime);
 
         if (socialConflict)
-            return "Social";
+            return SlotStatuses.Social;
 
-        // 6. Kiểm tra lịch thi đấu giải đấu.
+        // 7. Lịch thi đấu giải đấu.
         var slotStart = playDate.ToDateTime(slot.StartTime);
         var slotEnd = playDate.ToDateTime(slot.EndTime);
 
@@ -167,8 +195,41 @@ public class BookingRepository(SportHubDbContext context)
                 match.ScheduledStartTime.Value < slotEnd);
 
         if (tournamentConflict)
-            return "Tournament";
+            return SlotStatuses.Tournament;
 
-        return "Available";
+        return SlotStatuses.Available;
     }
+
+    public async Task<IReadOnlyList<BookingDetail>> GetActiveDetailsOverlappingAsync(
+        int courtId,
+        DateOnly playDate,
+        TimeOnly startTime,
+        TimeOnly endTime)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.BookingDetails
+            .AsNoTracking()
+            .Include(d => d.Booking).ThenInclude(b => b.User)
+            .Include(d => d.TimeSlot)
+            .Where(d =>
+                d.CourtId == courtId &&
+                d.PlayDate == playDate &&
+                d.TimeSlot.StartTime < endTime &&
+                d.TimeSlot.EndTime > startTime &&
+                ((d.Booking.BookingStatus == BookingStatus.Held &&
+                  (d.Booking.HoldExpiresAt == null || d.Booking.HoldExpiresAt > now)) ||
+                 d.Booking.BookingStatus == BookingStatus.Confirmed))
+            .OrderBy(d => d.TimeSlot.StartTime)
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<int>> GetNoShowCandidateIdsAsync(DateOnly fromDate, DateOnly toDate)
+        => await _dbSet
+            .AsNoTracking()
+            .Where(b =>
+                b.BookingStatus == BookingStatus.Confirmed &&
+                b.Details.Any(d => d.PlayDate >= fromDate && d.PlayDate <= toDate) &&
+                !b.Details.Any(d => d.CheckInLogs.Any()))
+            .Select(b => b.Id)
+            .ToListAsync();
 }

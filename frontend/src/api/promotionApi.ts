@@ -16,12 +16,15 @@ export interface Promotion {
   endDate: string;
   isOffPeakOnly: boolean;
   isActive: boolean;
+  usedCount?: number;
 }
 
 export interface PromotionDiscount {
   promoCode: string;
   discountAmount: number;
   finalAmount: number;
+  tierDiscountAmount?: number;
+  totalAmount?: number;
 }
 
 export interface UserVoucher {
@@ -61,6 +64,13 @@ export const promotionApi = {
   getWallet: () => requestData(axiosInstance.get<ApiResponse<UserVoucher[]>>('/promotion/wallet')),
   claim: (promotionId: number) =>
     requestData(axiosInstance.post<ApiResponse<UserVoucher>>(`/promotion/${promotionId}/claim`)),
+  applyCode: (body: { bookingId: number; promoCode: string }) =>
+    requestData(axiosInstance.post<ApiResponse<PromotionDiscount>>('/promotion/apply-code', body)),
+  getAll: () => requestData(axiosInstance.get<ApiResponse<Promotion[]>>('/promotion')),
+  update: (id: number, body: CreatePromotionRequest & { isActive: boolean }) =>
+    requestData(axiosInstance.put<ApiResponse<Promotion>>(`/promotion/${id}`, body)),
+  setActive: (id: number, isActive: boolean) =>
+    requestData(axiosInstance.patch<ApiResponse<Promotion>>(`/promotion/${id}/active`, { isActive })),
   redeem: (body: { userVoucherId: number; bookingId: number }) =>
     requestData(axiosInstance.post<ApiResponse<PromotionDiscount>>('/promotion/redeem', body)),
 };

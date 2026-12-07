@@ -87,7 +87,7 @@ export default function MyTournamentsPage({ embedded = false }: { embedded?: boo
         <article key={tournament.id} className="space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-xl font-bold text-foreground">{tournament.name}</h2>
+              <h2 className="break-words text-xl font-bold text-foreground">{tournament.name}</h2>
               <p className="mt-1 text-sm text-muted">{tournament.facilityName} · {tournament.sportName}</p>
               <p className="mt-2 flex items-center gap-2 text-sm text-muted"><CalendarDays size={16} aria-hidden="true" />
                 {formatDate(tournament.startDate)} – {formatDate(tournament.endDate)}</p>
@@ -100,7 +100,7 @@ export default function MyTournamentsPage({ embedded = false }: { embedded?: boo
             return (
               <section key={team.id} className="space-y-3 border-t border-border pt-4" aria-label={`Đội ${team.teamName}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold text-foreground">{team.teamName}</h3>
+                  <h3 className="min-w-0 break-words font-semibold text-foreground">{team.teamName}</h3>
                   <Badge variant={team.status === 'Approved' ? 'success' : team.status === 'Disqualified' ? 'error' : 'warning'}>
                     {tournamentTeamStatusLabels[team.status] ?? team.status}
                   </Badge>
@@ -124,7 +124,7 @@ export default function MyTournamentsPage({ embedded = false }: { embedded?: boo
             {tournament.matches.length === 0 ? <p className="text-sm text-muted">Chưa có lịch thi đấu được công bố cho đội của bạn.</p> : (
               <ul className="space-y-3 text-sm text-foreground">
                 {tournament.matches.map((match) => <li key={match.id}>
-                  <p className="font-medium">Vòng {match.roundNumber}: {match.team1Name ?? 'Chờ xác định'} – {match.team2Name ?? 'Chờ xác định'}</p>
+                  <p className="break-words font-medium">Vòng {match.roundNumber}: {match.team1Name ?? 'Chờ xác định'} – {match.team2Name ?? 'Chờ xác định'}</p>
                   <p className="text-muted">{match.scheduledStartTime ? new Date(match.scheduledStartTime).toLocaleString('vi-VN') : 'Chưa xếp giờ'} · {match.courtName ?? 'Chưa xếp sân'}</p>
                   {match.scoreSummary && <p>Kết quả: {match.scoreSummary}</p>}
                 </li>)}

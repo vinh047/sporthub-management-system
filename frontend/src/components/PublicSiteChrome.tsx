@@ -33,12 +33,15 @@ export function PublicSiteHeader() {
   const { isAuthenticated, user } = useAuthStore();
   const location = useLocation();
   const [open, setOpen] = useState(false);
-  const linkClass =
-    "px-3 py-2 rounded-md text-[15px] text-text hover:text-primary whitespace-nowrap";
+  // Máy tính: chữ gọn để 9 mục vừa một hàng; điện thoại: mục cao ≥ 40px dễ chạm
+  const desktopLinkClass =
+    "px-2 py-2 rounded-md text-sm text-text hover:text-primary whitespace-nowrap";
+  const mobileLinkClass =
+    "flex min-h-11 items-center px-3 rounded-md text-[15px] text-text hover:bg-surface hover:text-primary";
 
   const hrefFor = (href: string) =>
     location.pathname === "/" ? href : `/${href}`;
-  const renderLinks = () =>
+  const renderLinks = (linkClass: string) =>
     NAV.map((item) =>
       "href" in item ? (
         <a
@@ -64,13 +67,13 @@ export function PublicSiteHeader() {
   return (
     <>
       <div className="bg-[#2a0707] text-red-50/90 text-sm">
-        <div className="max-w-6xl mx-auto px-4 h-10 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-5 min-w-0">
-            <span className="flex items-center gap-1.5 truncate">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-5 min-w-0 overflow-hidden">
+            <span className="flex min-w-0 items-center gap-1.5">
               <MapPin size={14} className="shrink-0" />
-              {CONTACT.name}
+              <span className="truncate">{CONTACT.name}</span>
             </span>
-            <span className="hidden sm:flex items-center gap-1.5">
+            <span className="hidden md:flex items-center gap-1.5 whitespace-nowrap">
               <Phone size={14} />
               Hotline: {CONTACT.hotline}
             </span>
@@ -92,33 +95,35 @@ export function PublicSiteHeader() {
         </div>
       </div>
       <header className="sticky top-0 z-30 bg-background/95 backdrop-blur border-b border-border">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <Link to="/" className="shrink-0">
             <Brand />
           </Link>
-          <nav className="hidden lg:flex items-center gap-1">
-            {renderLinks()}
+          <nav aria-label="Điều hướng chính" className="hidden xl:flex items-center gap-0.5">
+            {renderLinks(desktopLinkClass)}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Link
               to={isAuthenticated ? "/player/booking" : "/login"}
-              className="btn btn-primary px-5 py-2.5 font-semibold shadow-md"
+              className="btn btn-primary min-h-10 whitespace-nowrap px-3 py-2.5 text-sm font-semibold shadow-md sm:px-5 sm:text-base"
             >
               Đặt sân ngay
             </Link>
             <button
               type="button"
-              className="lg:hidden btn border border-border px-3 py-2.5"
+              className="xl:hidden btn h-10 w-10 shrink-0 border border-border p-0"
               onClick={() => setOpen((value) => !value)}
-              aria-label="Mở menu"
+              aria-label={open ? "Đóng menu" : "Mở menu"}
+              aria-expanded={open}
+              aria-controls="public-mobile-nav"
             >
               {open ? <X size={20} /> : <Menu size={20} />}
             </button>
           </div>
         </div>
         {open && (
-          <nav className="lg:hidden border-t border-border px-4 py-2 flex flex-col">
-            {renderLinks()}
+          <nav id="public-mobile-nav" aria-label="Điều hướng chính" className="xl:hidden max-h-[70vh] overflow-y-auto border-t border-border px-4 py-2 flex flex-col">
+            {renderLinks(mobileLinkClass)}
           </nav>
         )}
       </header>
@@ -144,8 +149,8 @@ export function PublicSiteFooter() {
             <Phone size={15} />
             Hotline: {CONTACT.hotline}
           </p>
-          <p className="flex items-center gap-2">
-            <Mail size={15} />
+          <p className="flex items-center gap-2 break-all">
+            <Mail size={15} className="shrink-0" />
             Email: {CONTACT.email}
           </p>
           <p className="flex items-center gap-2">

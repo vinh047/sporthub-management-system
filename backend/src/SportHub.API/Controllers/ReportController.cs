@@ -29,6 +29,8 @@ public class ReportController(IReportService reportService) : ApiControllerBase
         var resolvedTo = to ?? today;
         var resolvedFrom = from ?? resolvedTo.AddDays(-6);
 
+        facilityId = await reportService.ResolveFacilityScopeAsync(facilityId, RequiredUserId, CurrentUserRole == "ADMIN");
+
         var result = await reportService.GetRevenueReportAsync(
             facilityId,
             resolvedFrom,
@@ -54,6 +56,8 @@ public class ReportController(IReportService reportService) : ApiControllerBase
         [FromQuery] bool onlyPeakHours = false)
     {
         var resolvedDate = date ?? to ?? DateOnly.FromDateTime(DateTime.Now);
+
+        facilityId = await reportService.ResolveFacilityScopeAsync(facilityId, RequiredUserId, CurrentUserRole == "ADMIN");
 
         var result = await reportService.GetOccupancyReportAsync(
             facilityId,
@@ -81,6 +85,8 @@ public class ReportController(IReportService reportService) : ApiControllerBase
         var today = DateOnly.FromDateTime(DateTime.Now);
         var resolvedTo = to ?? today;
         var resolvedFrom = from ?? resolvedTo.AddDays(-6);
+
+        facilityId = await reportService.ResolveFacilityScopeAsync(facilityId, RequiredUserId, CurrentUserRole == "ADMIN");
 
         var result = await reportService.GetDashboardAnalyticsAsync(
             facilityId,

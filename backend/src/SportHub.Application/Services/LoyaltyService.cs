@@ -1,22 +1,18 @@
+using System.Globalization;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Loyalty;
-using System.Globalization;
 
 namespace SportHub.Application.Services;
 
+/// <summary>
+/// Tích điểm Loyalty khi đơn thanh toán thành công (UC23 bước g) và tự xét hạng.
+/// Mặc định 10.000đ = 1 điểm (tham số LOYALTY_POINTS_PER_100K = 10). Không gọi SaveChanges.
+/// </summary>
 public class LoyaltyService(IUnitOfWork uow) : ILoyaltyService
 {
-    private static string GetTier(int points)
-    {
-        return points switch
-        {
-            >= 3000 => "Platinum",
-            >= 1500 => "Gold",
-            >= 500 => "Silver",
-            _ => "Bronze"
-        };
-    }
+    private const string PointsPer100KSettingKey = "LOYALTY_POINTS_PER_100K";
+    private const int DefaultPointsPer100K = 10;
 
     public async Task<int> AwardPointsAsync(
         int userId,
@@ -27,54 +23,41 @@ public class LoyaltyService(IUnitOfWork uow) : ILoyaltyService
         if (userId <= 0 || bookingId <= 0 || paidAmount <= 0)
             return 0;
 
-        // Kiểm tra booking đã được tích điểm chưa
-        var alreadyAwarded =
-            await uow.LoyaltyHistories.ExistsForBookingAsync(
-                userId,
-                bookingId,
-                cancellationToken);
-
-        if (alreadyAwarded)
+        // Mỗi đơn chỉ được tích điểm một lần (thanh toán online, tại quầy hay khi check-out).
+        if (await uow.LoyaltyHistories.ExistsForBookingAsync(userId, bookingId, cancellationToken))
             return 0;
 
-        var pointsPer100KSetting = await uow.SystemSettings.GetByKeyAsync("LOYALTY_POINTS_PER_100K");
-        if (pointsPer100KSetting is null ||
-            !int.TryParse(
-                pointsPer100KSetting.ParamValue,
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out var pointsPer100K) ||
-            pointsPer100K < 0)
-            throw new InvalidOperationException("System setting 'LOYALTY_POINTS_PER_100K' is missing or invalid.");
-
+        var pointsPer100K = await GetPointsPer100KAsync();
         var points = (int)Math.Floor(paidAmount / 100_000m * pointsPer100K);
-
         if (points <= 0)
             return 0;
 
         var profile = await uow.PlayerProfiles.GetByUserIdAsync(userId);
-
         if (profile is null)
             return 0;
 
-        // Cộng điểm
         profile.LoyaltyPoints += points;
+        profile.CurrentTier = LoyaltyPolicy.ResolveTier(profile.LoyaltyPoints);
 
-        // Cập nhật hạng
-        profile.CurrentTier = GetTier(profile.LoyaltyPoints);
-
-        uow.PlayerProfiles.Update(profile);
-
-        // Ghi lịch sử
         await uow.LoyaltyHistories.AddAsync(new LoyaltyHistory
         {
             UserId = userId,
             PointsChanged = points,
-            Reason = $"Booking #{bookingId} payment reward",
+            Reason = $"Tích điểm thanh toán đơn đặt sân #{bookingId}",
             RelatedBookingId = bookingId,
             CreatedAt = DateTime.UtcNow
         });
 
         return points;
+    }
+
+    private async Task<int> GetPointsPer100KAsync()
+    {
+        var setting = await uow.SystemSettings.GetByKeyAsync(PointsPer100KSettingKey);
+        return setting is not null &&
+               int.TryParse(setting.ParamValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) &&
+               value >= 0
+            ? value
+            : DefaultPointsPer100K;
     }
 }

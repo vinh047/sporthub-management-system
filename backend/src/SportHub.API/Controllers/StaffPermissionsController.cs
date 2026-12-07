@@ -1,6 +1,7 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SportHub.API.Middleware;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Staff;
 using SportHub.Application.Interfaces.Services;
@@ -51,6 +52,7 @@ public class StaffPermissionsController(
             staffUserId,
             request,
             RequiredUserId);
+        HttpContext.Items[AuditLogMiddleware.AlreadyLoggedKey] = true;
 
         return Ok(BaseResponse<StaffPermissionResponse>.Ok(
             result,
@@ -67,7 +69,9 @@ public class StaffPermissionsController(
     {
         await staffPermissionService.RemoveOverrideAsync(
             staffUserId,
-            permissionId);
+            permissionId,
+            RequiredUserId);
+        HttpContext.Items[AuditLogMiddleware.AlreadyLoggedKey] = true;
 
         return Ok(BaseResponse.Ok(
             "Đã xóa quyền tùy chỉnh. Nhân viên sẽ sử dụng quyền mặc định."));

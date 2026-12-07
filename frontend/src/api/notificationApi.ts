@@ -17,6 +17,12 @@ export const notificationApi = {
         );
     },
 
+    markAllAsRead: async (): Promise<void> => {
+        return requestAction(
+            axiosInstance.put('/Notifications/read-all')
+        );
+    },
+
     markAsRead: async (id: number): Promise<void> => {
         return requestAction(
             axiosInstance.put(`/Notifications/${id}/read`)

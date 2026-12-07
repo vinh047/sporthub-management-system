@@ -161,4 +161,23 @@ public class ReportRepository(SportHubDbContext context) : IReportRepository
                 pt.Status == PaymentStatus.Confirmed)
             .ToListAsync();
     }
+
+    public async Task<List<PaymentTransaction>> GetConfirmedPaymentsAsync(
+        IReadOnlyCollection<int> bookingIds,
+        IReadOnlyCollection<int> socialParticipantIds,
+        IReadOnlyCollection<int> tournamentTeamIds)
+    {
+        if (bookingIds.Count == 0 && socialParticipantIds.Count == 0 && tournamentTeamIds.Count == 0)
+            return [];
+
+        return await context.PaymentTransactions
+            .AsNoTracking()
+            .Include(pt => pt.PaymentMethod)
+            .Where(pt => pt.Status == PaymentStatus.Confirmed &&
+                         pt.TransactionType == PaymentTransactionType.Payment &&
+                         ((pt.BookingId.HasValue && bookingIds.Contains(pt.BookingId.Value)) ||
+                          (pt.SocialParticipantId.HasValue && socialParticipantIds.Contains(pt.SocialParticipantId.Value)) ||
+                          (pt.TournamentTeamId.HasValue && tournamentTeamIds.Contains(pt.TournamentTeamId.Value))))
+            .ToListAsync();
+    }
 }

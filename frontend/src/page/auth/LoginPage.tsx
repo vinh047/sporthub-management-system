@@ -20,20 +20,33 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
   const { isAuthenticated, user } = useAuthStore();
   const isPlayerPortal = audience === 'player';
   const allowedRoles: Role[] = isPlayerPortal ? ['PLAYER'] : ['STAFF', 'ADMIN'];
-  const requestedPath = (location.state as {
-    from?: { pathname?: string; search?: string; hash?: string };
-  } | null)?.from;
-  const requestedPathname = requestedPath?.pathname ?? '';
-  const requestedReturnPath = requestedPath
-    && (isPlayerPortal
+  const requestedPath = (
+    location.state as {
+      from?: { pathname?: string; search?: string; hash?: string };
+    } | null
+  )?.from;
+  // Hết phiên ở trang nào thì axios gửi ?next=<trang đó> (chỉ nhận đường dẫn nội bộ)
+  const searchParams = new URLSearchParams(location.search);
+  const nextParam = searchParams.get('next');
+  const sessionExpired = searchParams.get('expired') === '1';
+  const nextUrl = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? new URL(nextParam, window.location.origin) : null;
+  const requestedPathname = requestedPath?.pathname ?? nextUrl?.pathname ?? '';
+  const requestedReturnPath =
+    requestedPathname &&
+    (isPlayerPortal
       ? requestedPathname.startsWith('/player/') || requestedPathname === '/vouchers'
-      : requestedPathname === '/staff' || requestedPathname.startsWith('/staff/')
-        || requestedPathname === '/admin' || requestedPathname.startsWith('/admin/'))
-    ? `${requestedPathname}${requestedPath.search ?? ''}${requestedPath.hash ?? ''}`
-    : null;
+      : requestedPathname === '/staff' ||
+        requestedPathname.startsWith('/staff/') ||
+        requestedPathname === '/admin' ||
+        requestedPathname.startsWith('/admin/'))
+      ? requestedPath
+        ? `${requestedPathname}${requestedPath.search ?? ''}${requestedPath.hash ?? ''}`
+        : `${requestedPathname}${nextUrl?.search ?? ''}`
+      : null;
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{ phone?: string; password?: string }>({});
 
   const isAllowedRole = (role: Role) => allowedRoles.includes(role);
 
@@ -48,9 +61,11 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
       const res = await authApi.login({ phoneNumber: cleanPhone, password: rawPassword });
       if (!res?.data) throw new Error('Không nhận được dữ liệu đăng nhập.');
       if (!isAllowedRole(res.data.role)) {
-        toast.error(isPlayerPortal
-          ? 'Tài khoản này không thuộc nhóm người chơi. Hãy dùng cổng nhân viên / quản trị.'
-          : 'Tài khoản này không thuộc nhóm nhân viên / quản trị. Hãy dùng cổng người chơi.');
+        toast.error(
+          isPlayerPortal
+            ? 'Tài khoản này không thuộc nhóm người chơi. Hãy dùng cổng nhân viên / quản trị.'
+            : 'Tài khoản này không thuộc nhóm nhân viên / quản trị. Hãy dùng cổng người chơi.',
+        );
         return;
       }
       toast.success(`Xin chào ${res.data.fullName}!`);
@@ -65,17 +80,32 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    // Đăng nhập chỉ kiểm bắt buộc nhập; không ép định dạng để tài khoản cũ vẫn vào được
+    const nextErrors = {
+      phone: phoneNumber.trim() ? undefined : 'Vui lòng nhập số điện thoại.',
+      password: password ? undefined : 'Vui lòng nhập mật khẩu.',
+    };
+    setErrors(nextErrors);
+    if (nextErrors.phone || nextErrors.password) return;
     await performLogin(phoneNumber, password);
   };
 
   return (
     <AuthShell
       title={isPlayerPortal ? 'Đăng nhập người chơi' : 'Đăng nhập nhân viên / quản trị'}
-      subtitle={isPlayerPortal
-        ? 'Đăng nhập để đặt sân và quản lý tài khoản của bạn'
-        : 'Dành cho nhân viên và quản trị viên SportHub'}
+      subtitle={
+        isPlayerPortal
+          ? 'Đăng nhập để đặt sân và quản lý tài khoản của bạn'
+          : 'Dành cho nhân viên và quản trị viên SportHub'
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {sessionExpired && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.
+          </p>
+        )}
         <FormField
           label="Số điện thoại"
           icon={Phone}
@@ -83,7 +113,12 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           inputMode="tel"
           autoComplete="username"
           value={phoneNumber}
-          onChange={(e) => setPhoneNumber(e.target.value)}
+          onChange={(e) => {
+            setPhoneNumber(e.target.value);
+            if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
+          }}
+          error={errors.phone}
+          maxLength={15}
           required
         />
         <FormField
@@ -93,7 +128,12 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           placeholder="Nhập mật khẩu"
           autoComplete="current-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+          error={errors.password}
+          maxLength={100}
           required
         />
 
@@ -106,38 +146,30 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
           {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         </button>
 
-{
-    isPlayerPortal ? (
-        <div className= "space-y-3 text-center" >
-        <p className="text-sm text-gray-500" >
-            Chưa có tài khoản ? { ' '}
-                < Link
-        to = "/register"
-    className = "font-semibold text-red-700 hover:text-red-800"
-        >
-        Đăng ký ngay
-            </Link>
+        {isPlayerPortal ? (
+          <div className="space-y-3 text-center">
+            <p className="text-sm text-gray-500">
+              Chưa có tài khoản?{' '}
+              <Link to="/register" className="font-semibold text-red-700 hover:text-red-800">
+                Đăng ký ngay
+              </Link>
             </p>
 
-            < Link
-    to = "/forgot-password"
-    className = "block text-sm font-semibold text-red-700 hover:text-red-800"
-        >
-        Quên mật khẩu ?
+            <Link
+              to="/forgot-password"
+              className="inline-block py-2 text-sm font-semibold text-red-700 hover:text-red-800"
+            >
+              Quên mật khẩu?
             </Link>
-            </div>
-) : (
-        <p className= "text-center text-sm text-gray-500" >
-        Bạn là người chơi ? { ' '}
-            < Link
-      to = "/login"
-    className = "font-semibold text-red-700 hover:text-red-800"
-        >
-        Đăng nhập người chơi
+          </div>
+        ) : (
+          <p className="text-center text-sm text-gray-500">
+            Bạn là người chơi?{' '}
+            <Link to="/login" className="font-semibold text-red-700 hover:text-red-800">
+              Đăng nhập người chơi
             </Link>
-            </p>
-)
-}
+          </p>
+        )}
       </form>
     </AuthShell>
   );

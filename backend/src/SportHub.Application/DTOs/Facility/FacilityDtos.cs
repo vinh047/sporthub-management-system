@@ -77,12 +77,16 @@ public record SlotAvailability(
     string Status = "Available"
 );
 
+/// <param name="ConfirmAffectedBookings">
+/// Phải là true nếu khung giờ có đơn bị ảnh hưởng (xem trước qua <c>POST /api/court/maintenance/preview</c>).
+/// </param>
 public record LockCourtRequest(
     int CourtId,
     DateOnly MaintenanceDate,
     TimeOnly StartTime,
     TimeOnly EndTime,
-    string Reason
+    string Reason,
+    bool ConfirmAffectedBookings = false
 );
 
 // --- Pricing ---

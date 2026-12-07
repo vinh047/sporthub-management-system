@@ -4,7 +4,6 @@ using SportHub.API.Hubs;
 using SportHub.API.Middleware;
 using SportHub.Application;
 using SportHub.Application.Interfaces.Services;
-using SportHub.Application.Services;
 using SportHub.Infrastructure;
 using SportHub.Infrastructure.Data;
 using SportHub.Infrastructure.Persistence.Seed;
@@ -19,12 +18,8 @@ var seedRequested = args.Any(argument =>
 var builder = WebApplication.CreateBuilder(args.Where(argument =>
     !string.Equals(argument, "--seed", StringComparison.OrdinalIgnoreCase)).ToArray());
 
-var webRootPath = builder.Environment.WebRootPath;
-if (string.IsNullOrWhiteSpace(webRootPath))
-{
-    webRootPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
-    builder.Environment.WebRootPath = webRootPath;
-}
+var webRootPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+builder.Environment.WebRootPath = webRootPath;
 
 Directory.CreateDirectory(webRootPath);
 builder.Environment.WebRootFileProvider = new CompositeFileProvider(
@@ -48,20 +43,14 @@ builder.Services.AddSwaggerDocumentation();
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddFrontendCors(builder.Configuration);
 builder.Services.AddSignalR();
-builder.Services.AddScoped<INotificationPublisher, SignalRNotificationPublisher>(); 
+builder.Services.AddApiRateLimiting();
+builder.Services.AddScoped<INotificationPublisher, SignalRNotificationPublisher>();
 builder.Services.AddApiHealthChecks();
-builder.Services.AddScoped<IStaffProfileService, StaffProfileService>();
-builder.Services.AddScoped<IAuthService, AuthService>();
-builder.Services.AddScoped<IPlayerProfileService, PlayerProfileService>();
 builder.Services.AddScoped<IAvatarStorage, AvatarStorage>();
 
-// Clean Architecture Layers
+// Clean Architecture Layers (các service Application đăng ký một lần trong AddApplicationServices)
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
-
-// Profile Services
-builder.Services.AddScoped<IStaffProfileService, StaffProfileService>();
-builder.Services.AddScoped<IPlayerProfileService, PlayerProfileService>();
 
 // SignalR Notifiers
 builder.Services.AddSingleton<ICourtStatusNotifier, SignalRCourtStatusNotifier>();
@@ -116,6 +105,7 @@ if (!app.Environment.IsDevelopment() ||
 }
 
 app.UseFrontendCors();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

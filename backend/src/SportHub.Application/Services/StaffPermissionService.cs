@@ -3,6 +3,7 @@ using SportHub.Application.DTOs.Staff;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
+using SportHub.Domain.Entities.System;
 using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
@@ -97,7 +98,7 @@ public class StaffPermissionService(IUnitOfWork uow)
 
         if (!IsAllowedStaffPermission(permission))
         {
-            throw new InvalidOperationException(
+            throw new DomainException(
                 "Module này không được phép phân quyền cho STAFF.");
         }
 
@@ -105,6 +106,7 @@ public class StaffPermissionService(IUnitOfWork uow)
             .GetByStaffAndPermissionAsync(
                 staff.UserId,
                 request.PermissionId);
+        bool? oldOverride = existingOverride?.IsGranted;
 
         if (existingOverride == null)
         {
@@ -127,6 +129,13 @@ public class StaffPermissionService(IUnitOfWork uow)
             uow.StaffPermissionOverrides.Update(existingOverride);
         }
 
+        await AddAuditAsync(
+            adminUserId,
+            request.IsGranted ? "PERMISSION_GRANT" : "PERMISSION_REVOKE",
+            staff.UserId,
+            $"{{\"permission\":\"{permission.Resource}.{permission.Action}\",\"override\":{FormatOverride(oldOverride)}}}",
+            $"{{\"permission\":\"{permission.Resource}.{permission.Action}\",\"override\":{FormatOverride(request.IsGranted)}}}");
+
         await uow.SaveChangesAsync();
 
         var defaultPermissions =
@@ -145,7 +154,8 @@ public class StaffPermissionService(IUnitOfWork uow)
     // 3. Xóa override, quay về quyền mặc định
     public async Task RemoveOverrideAsync(
         int staffUserId,
-        int permissionId)
+        int permissionId,
+        int adminUserId)
     {
         var (staff, _) = await GetStaffContextAsync(staffUserId);
 
@@ -154,7 +164,7 @@ public class StaffPermissionService(IUnitOfWork uow)
 
         if (!IsAllowedStaffPermission(permission))
         {
-            throw new InvalidOperationException(
+            throw new DomainException(
                 "Module này không được phép phân quyền cho STAFF.");
         }
 
@@ -166,6 +176,13 @@ public class StaffPermissionService(IUnitOfWork uow)
                 "Quyền tùy chỉnh", permissionId);
 
         uow.StaffPermissionOverrides.Remove(existingOverride);
+
+        await AddAuditAsync(
+            adminUserId,
+            "PERMISSION_RESET",
+            staff.UserId,
+            $"{{\"permission\":\"{permission.Resource}.{permission.Action}\",\"override\":{FormatOverride(existingOverride.IsGranted)}}}",
+            $"{{\"permission\":\"{permission.Resource}.{permission.Action}\",\"override\":null}}");
 
         await uow.SaveChangesAsync();
     }
@@ -179,21 +196,43 @@ public class StaffPermissionService(IUnitOfWork uow)
                && StaffModules.Contains(permission.Resource);
     }
 
+    // Ghi nhật ký phân quyền (SystemAuditLogs) cùng transaction với thay đổi quyền
+    private async Task AddAuditAsync(int adminUserId, string actionCode, int staffUserId, string oldData, string newData)
+        => await uow.SystemAuditLogs.AddAsync(new SystemAuditLog
+        {
+            UserId = adminUserId,
+            ActionCode = actionCode,
+            TargetTable = "StaffPermissionOverrides",
+            RecordId = staffUserId,
+            OldData = oldData,
+            NewData = newData,
+            Timestamp = DateTime.UtcNow
+        });
+
+    private static string FormatOverride(bool? value) => value switch
+    {
+        true => "true",
+        false => "false",
+        null => "null"
+    };
+
     // Kiểm tra nhân viên và lấy Role
     private async Task<(StaffProfile Staff, int RoleId)>
         GetStaffContextAsync(int staffUserId)
     {
-        var user = await uow.Users.GetWithProfileAsync(staffUserId);
+        if (staffUserId <= 0)
+            throw new ValidationException(["Mã nhân viên không hợp lệ."]);
 
-        if (user?.StaffProfile == null)
-            throw new NotFoundException(
-                "Hồ sơ nhân viên", staffUserId);
+        var user = await uow.Users.GetWithProfileAsync(staffUserId)
+            ?? throw new NotFoundException("Tài khoản", staffUserId);
 
+        // UC03: thao tác trên tài khoản không thuộc quyền Staff trả về 400.
         if (user.UserRole?.Role == null ||
-            user.UserRole.Role.RoleCode != "STAFF")
+            user.UserRole.Role.RoleCode != "STAFF" ||
+            user.StaffProfile == null)
         {
-            throw new InvalidOperationException(
-                "Tài khoản không có Role STAFF.");
+            throw new DomainException(
+                "Tài khoản này không phải nhân viên (Staff), không thể phân quyền.");
         }
 
         return (user.StaffProfile, user.UserRole.Role.Id);

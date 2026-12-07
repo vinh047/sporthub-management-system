@@ -15,5 +15,6 @@ public interface IStaffPermissionService
 
     Task RemoveOverrideAsync(
         int staffUserId,
-        int permissionId);
+        int permissionId,
+        int adminUserId);
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.CheckIn;
 using SportHub.Application.DTOs.Pos;
 using SportHub.Application.DTOs.Tournament;
@@ -128,7 +129,7 @@ public sealed class TournamentAndPosCheckInTests
         var pricingService = new PricingService(uow);
         var posService = new PosService(uow, pricingService);
         var checkInService = new CheckInService(uow);
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = VietnamTime.Today;
 
         var posBooking = await posService.CreateBookingAsync(
             new PosBookingRequest(

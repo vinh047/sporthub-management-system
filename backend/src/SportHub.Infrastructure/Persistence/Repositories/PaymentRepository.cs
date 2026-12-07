@@ -20,6 +20,10 @@ public class PaymentRepository(SportHubDbContext context)
         => await _context.PaymentMethods
             .FirstOrDefaultAsync(method => method.MethodCode == methodCode && method.IsActive);
 
+    public async Task<PaymentMethod?> GetActiveMethodByIdAsync(int paymentMethodId)
+        => await _context.PaymentMethods
+            .FirstOrDefaultAsync(method => method.Id == paymentMethodId && method.IsActive);
+
     public async Task<PaymentTransaction?> GetByReferenceCodeAsync(string referenceCode)
         => await _dbSet
             .Include(transaction => transaction.Booking)

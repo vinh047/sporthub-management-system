@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SportHub.Application.Interfaces.Repositories;
+using SportHub.Application.Services;
+using SportHub.Domain.Enums;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Social;
 
@@ -23,4 +25,22 @@ public class SocialTicketRepository(SportHubDbContext db) : ISocialTicketReposit
         .Include(x => x.PaymentMethod).FirstOrDefaultAsync(x => x.Id == id && x.SocialParticipantId != null);
     public async Task AddTicketAsync(SocialParticipant ticket) => await db.SocialParticipants.AddAsync(ticket);
     public async Task AddPaymentAsync(PaymentTransaction payment) => await db.PaymentTransactions.AddAsync(payment);
+
+    public async Task<bool> HasScheduleConflictAsync(int userId, DateOnly date, TimeOnly start, TimeOnly end,
+        int excludeSessionId, DateTime nowUtc)
+    {
+        var holdStartedAfter = nowUtc - SocialTicketPolicy.HoldDuration;
+        var socialConflict = await db.SocialParticipants.AnyAsync(p =>
+            p.UserId == userId && p.SessionId != excludeSessionId &&
+            (p.Status == "Confirmed" || p.Status == "CheckedIn" ||
+             (p.Status == "PendingPayment" && p.RegisteredAt > holdStartedAfter)) &&
+            p.Session.Status != "Cancelled" && p.Session.PlayDate == date &&
+            p.Session.StartTime < end && start < p.Session.EndTime);
+        if (socialConflict) return true;
+
+        return await db.BookingDetails.AnyAsync(d =>
+            d.Booking.UserId == userId && d.PlayDate == date &&
+            (d.Booking.BookingStatus == BookingStatus.Held || d.Booking.BookingStatus == BookingStatus.Confirmed) &&
+            d.TimeSlot.StartTime < end && start < d.TimeSlot.EndTime);
+    }
 }

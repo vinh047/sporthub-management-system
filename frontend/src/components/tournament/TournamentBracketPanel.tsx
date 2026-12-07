@@ -1,29 +1,51 @@
 import { useRef, useState } from 'react';
-import { tournamentBracketApi } from '../../api/tournamentBracketApi';
-import type { BracketMatch } from '../../api/tournamentBracketApi';
+import toast from 'react-hot-toast';
+import { seedingModeLabels, tournamentBracketApi } from '../../api/tournamentBracketApi';
+import type { BracketMatch, SeedingMode } from '../../api/tournamentBracketApi';
+import { playerRatingApi } from '../../api/playerRatingApi';
 import { getErrorMessage } from '../../api/errors';
 import { useTournamentBracket } from '../../hooks/useTournamentBracket';
 import { Badge, Button, Dialog, Input } from '../ui';
 import { EmptyState, LoadingState } from '../shared';
 import BracketView from './BracketView';
 
-export default function TournamentBracketPanel({ tournamentId, canManage = false }: { tournamentId: number; canManage?: boolean }) {
+export default function TournamentBracketPanel({ tournamentId, canManage = false, canRate = false }: {
+  tournamentId: number;
+  canManage?: boolean;
+  /** ADMIN: hiện nút chấp nhận trận bị gắn cờ để tính điểm trình độ. */
+  canRate?: boolean;
+}) {
   const { bracket, error, connected, accept, refresh } = useTournamentBracket(tournamentId);
+  const isRoundRobin = bracket?.tournamentType === 'RoundRobin';
   const [selected, setSelected] = useState<{ match: BracketMatch; version: number } | null>(null);
   const [first, setFirst] = useState('');
   const [second, setSecond] = useState('');
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmGenerate, setConfirmGenerate] = useState(false);
+  const [seedingMode, setSeedingMode] = useState<SeedingMode>('Registration');
+  const [rateTarget, setRateTarget] = useState<BracketMatch | null>(null);
+  const [ratingMatchId, setRatingMatchId] = useState<number | null>(null);
+  const [rateError, setRateError] = useState<string | null>(null);
+  const acceptFlagged = async () => {
+    if (!rateTarget || ratingMatchId !== null) return;
+    setRatingMatchId(rateTarget.id); setRateError(null);
+    try {
+      const result = await playerRatingApi.calculateTournamentMatch(rateTarget.id, true);
+      toast.success(`Đã tính điểm trình độ cho ${result.changes.length} vận động viên.`);
+      setRateTarget(null);
+    } catch (err) { setRateError(getErrorMessage(err)); }
+    finally { setRatingMatchId(null); }
+  };
   const busy = useRef(false);
   const run = async (generate: boolean) => {
     if (busy.current || !bracket) return;
-    if (!generate && (!selected || first === '' || second === '' || !Number.isInteger(Number(first)) || !Number.isInteger(Number(second)) || Number(first) === Number(second))) {
-      setActionError('Nhập điểm nguyên cho cả hai đội; set kết thúc không được hòa.'); return;
+    if (!generate && (!selected || first === '' || second === '' || !Number.isInteger(Number(first)) || !Number.isInteger(Number(second)) || Number(first) < 0 || Number(second) < 0 || Number(first) > 999 || Number(second) > 999 || Number(first) === Number(second))) {
+      setActionError('Nhập điểm là số nguyên từ 0 đến 999 cho cả hai đội; set kết thúc không được hòa.'); return;
     }
     busy.current = true; setSaving(true); setActionError(null);
     try {
-      const result = generate ? await tournamentBracketApi.generate(tournamentId)
+      const result = generate ? await tournamentBracketApi.generate(tournamentId, seedingMode)
         : await tournamentBracketApi.recordSet(tournamentId, selected!.match.id, selected!.match.sets.length + 1, Number(first), Number(second), selected!.version);
       accept(result); setSelected(null); setConfirmGenerate(false);
     } catch (err) { setActionError(getErrorMessage(err)); refresh(); }
@@ -32,23 +54,47 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
   return <section className="space-y-4" aria-label="Nhánh đấu trực tiếp">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold text-foreground">Nhánh đấu trực tiếp</h2><p className="mt-1 text-sm text-muted">Điểm từng set và đội đi tiếp được cập nhật tự động.</p></div>
-      <div className="flex items-center gap-2"><Badge variant={connected ? 'success' : 'warning'}>{connected ? 'Trực tiếp' : 'Đang kết nối · tự tải lại'}</Badge><Button size="sm" variant="outline" onClick={refresh}>Tải lại</Button></div>
+      <div className="flex flex-wrap items-center gap-2"><Badge variant={connected ? 'success' : 'warning'}>{connected ? 'Trực tiếp' : 'Đang kết nối · tự tải lại'}</Badge><Button size="sm" variant="outline" className="min-h-10" onClick={refresh}>Tải lại</Button></div>
     </div>
     {error && <p role="alert" className="text-sm text-error">{error}</p>}
-    {!bracket ? <LoadingState label="Đang tải nhánh đấu…" /> : bracket.tournamentType !== 'SingleElimination'
-      ? <EmptyState title="Giải vòng tròn" description="Sơ đồ nhánh hiện áp dụng cho giải loại trực tiếp." />
-      : bracket.matches.length === 0 ? <EmptyState title="Chưa có nhánh đấu" description="Ban tổ chức sẽ chốt các đội đủ điều kiện và sinh nhánh."
-        action={canManage && bracket.status === 'OpenReg' ? <Button onClick={() => { setActionError(null); setConfirmGenerate(true); }}>Sinh nhánh đấu</Button> : undefined} />
-      : <BracketView bracket={bracket} onScore={canManage && bracket.status !== 'Finished' ? (match) => { setSelected({ match, version: bracket.version }); setFirst(''); setSecond(''); setActionError(null); } : undefined} />}
-    <Dialog open={confirmGenerate} onOpenChange={(open) => { if (!saving) setConfirmGenerate(open); }} title="Chốt đội và sinh nhánh đấu">
-      <div className="space-y-4"><p className="text-sm text-muted">Chỉ đội đã duyệt và hoàn tất lệ phí được vào nhánh. Đội chưa đủ điều kiện bị bỏ qua. Thao tác này đóng đăng ký, xếp hạt giống theo thứ tự hiện có và tự cấp BYE; không sinh lại sau khi chốt.</p>
+    {!bracket ? <LoadingState label="Đang tải nhánh đấu…" /> : !['SingleElimination', 'RoundRobin'].includes(bracket.tournamentType)
+      ? <EmptyState title="Thể thức chưa hỗ trợ" description="Hệ thống hỗ trợ giải loại trực tiếp và đấu vòng tròn." />
+      : bracket.matches.length === 0 ? <EmptyState title={isRoundRobin ? 'Chưa có lịch thi đấu' : 'Chưa có nhánh đấu'} description={isRoundRobin ? 'Ban tổ chức sẽ chốt các đội đủ điều kiện và sinh lịch vòng tròn.' : 'Ban tổ chức sẽ chốt các đội đủ điều kiện và sinh nhánh.'}
+        action={canManage && bracket.status === 'OpenReg' ? <Button onClick={() => { setActionError(null); setConfirmGenerate(true); }}>{isRoundRobin ? 'Sinh lịch thi đấu' : 'Sinh nhánh đấu'}</Button> : undefined} />
+      : <BracketView bracket={bracket} ratingMatchId={ratingMatchId}
+        onScore={canManage && bracket.status !== 'Finished' ? (match) => { setSelected({ match, version: bracket.version }); setFirst(''); setSecond(''); setActionError(null); } : undefined}
+        onAcceptFlagged={canRate ? (match) => { setRateError(null); setRateTarget(match); } : undefined} />}
+    <Dialog open={confirmGenerate} onOpenChange={(open) => { if (!saving) setConfirmGenerate(open); }} title={isRoundRobin ? 'Chốt đội và sinh lịch vòng tròn' : 'Chốt đội và sinh nhánh đấu'}>
+      <div className="space-y-4"><p className="text-sm text-muted">{isRoundRobin
+        ? 'Chỉ đội đã duyệt và hoàn tất lệ phí được tham gia. Mỗi cặp đội gặp nhau một lần; thao tác này đóng đăng ký và tự xếp sân, giờ thi đấu theo từng lượt; không sinh lại sau khi chốt.'
+        : 'Chỉ đội đã duyệt và hoàn tất lệ phí được vào nhánh. Đội chưa đủ điều kiện bị bỏ qua. Thao tác này đóng đăng ký, xếp hạt giống, tự cấp BYE và tự xếp sân, giờ thi đấu; không sinh lại sau khi chốt.'}</p>
+        <fieldset className="space-y-2" disabled={saving}>
+          <legend className="mb-1 text-sm font-semibold text-foreground">Cách xếp hạt giống</legend>
+          {(Object.keys(seedingModeLabels) as SeedingMode[]).map((mode) => (
+            <label key={mode} className={`flex min-h-10 cursor-pointer items-start gap-3 rounded-control border p-3 ${seedingMode === mode ? 'border-primary bg-primary/5' : 'border-border'}`}>
+              <input type="radio" name={`seeding-${tournamentId}`} value={mode} checked={seedingMode === mode} onChange={() => setSeedingMode(mode)} className="mt-1 accent-red-700" />
+              <span className="min-w-0"><span className="block text-sm font-medium text-foreground">{seedingModeLabels[mode].label}</span><span className="block text-xs text-muted">{seedingModeLabels[mode].description}</span></span>
+            </label>
+          ))}
+        </fieldset>
         {actionError && <p role="alert" className="text-error">{actionError}</p>}<Button loading={saving} onClick={() => void run(true)}>Xác nhận sinh nhánh</Button></div>
     </Dialog>
+    <Dialog open={rateTarget !== null} onOpenChange={(open) => { if (!open && ratingMatchId === null) setRateTarget(null); }} title="Chấp nhận trận gắn cờ"
+      description={rateTarget ? `${rateTarget.team1Name ?? 'Đội 1'} – ${rateTarget.team2Name ?? 'Đội 2'}${rateTarget.scoreSummary ? ` (${rateTarget.scoreSummary})` : ''}` : undefined}>
+      <div className="space-y-4">
+        <p className="text-sm text-muted">Dùng khi hệ thống gắn cờ tỉ số bất thường và bạn đã kiểm tra lại với trọng tài. Điểm trình độ của các vận động viên sẽ được tính theo tỉ số hiện tại; trận đã tính điểm sẽ bị máy chủ từ chối.</p>
+        {rateError && <p role="alert" className="text-sm text-error">{rateError}</p>}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" disabled={ratingMatchId !== null} onClick={() => setRateTarget(null)}>Quay lại</Button>
+          <Button type="button" loading={ratingMatchId !== null} onClick={() => void acceptFlagged()}>Chấp nhận và tính điểm</Button>
+        </div>
+      </div>
+    </Dialog>
     <Dialog open={selected !== null} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }} title={`Nhập điểm set ${(selected?.match.sets.length ?? 0) + 1}`}>
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void run(false); }}>
+      <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void run(false); }}>
         <p className="text-sm text-muted">Nhập kết quả set đã kết thúc theo luật môn thi đấu. Kết quả đã xác nhận sẽ được khóa.</p>
-        <Input label={selected?.match.team1Name ?? 'Đội 1'} type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} />
-        <Input label={selected?.match.team2Name ?? 'Đội 2'} type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} />
+        <Input label={selected?.match.team1Name ?? 'Đội 1'} inputMode="numeric" type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} />
+        <Input label={selected?.match.team2Name ?? 'Đội 2'} inputMode="numeric" type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} />
         {selected && bracket && selected.version !== bracket.version && <p role="alert" className="text-warning">Nhánh vừa được cập nhật. Đóng hộp nhập và mở lại trận để lấy dữ liệu mới nhất.</p>}
         {actionError && <p role="alert" className="text-error">{actionError}</p>}
         <Button type="submit" loading={saving} disabled={selected?.version !== bracket?.version}>Xác nhận điểm set</Button>

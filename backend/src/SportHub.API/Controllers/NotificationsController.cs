@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Notifications;
@@ -12,31 +11,24 @@ namespace SportHub.API.Controllers;
 public class NotificationsController(
     INotificationService notificationService) : ApiControllerBase
 {
-    // Người dùng lấy danh sách thông báo của chính mình
+    // Người dùng lấy danh sách thông báo của chính mình (100 thông báo mới nhất)
     [HttpGet]
     public async Task<ActionResult<BaseResponse<IEnumerable<NotificationResponse>>>> GetMyNotifications()
     {
-        var userId = GetCurrentUserId();
-
-        var result = await notificationService.GetMyNotificationsAsync(userId);
+        var result = await notificationService.GetMyNotificationsAsync(RequiredUserId);
 
         return Ok(BaseResponse<IEnumerable<NotificationResponse>>.Ok(result));
     }
 
-    // Người dùng đánh dấu một thông báo đã đọc
+    // Người dùng đánh dấu một thông báo đã đọc (chỉ thông báo của chính mình — chống IDOR)
     [HttpPut("{id:int}/read")]
     public async Task<ActionResult<BaseResponse<bool>>> MarkAsRead(int id)
     {
-        var userId = GetCurrentUserId();
-
-        var result = await notificationService.MarkAsReadAsync(id, userId);
+        var result = await notificationService.MarkAsReadAsync(id, RequiredUserId);
 
         if (!result)
         {
-            return NotFound(BaseResponse<bool>.Ok(
-                false,
-                "Không tìm thấy thông báo."
-            ));
+            return NotFound(BaseResponse<bool>.Fail("Không tìm thấy thông báo."));
         }
 
         return Ok(BaseResponse<bool>.Ok(
@@ -45,18 +37,12 @@ public class NotificationsController(
         ));
     }
 
-    // Lấy UserId từ JWT Token
-    private int GetCurrentUserId()
+    // Đánh dấu tất cả thông báo của người dùng là đã đọc
+    [HttpPut("read-all")]
+    public async Task<ActionResult<BaseResponse<int>>> MarkAllAsRead()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var count = await notificationService.MarkAllAsReadAsync(RequiredUserId);
 
-        if (!int.TryParse(userId, out var parsedUserId))
-        {
-            throw new UnauthorizedAccessException(
-                "Không xác định được tài khoản đăng nhập."
-            );
-        }
-
-        return parsedUserId;
+        return Ok(BaseResponse<int>.Ok(count, "Đã đánh dấu tất cả thông báo là đã đọc."));
     }
 }

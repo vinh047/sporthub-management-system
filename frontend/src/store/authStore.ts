@@ -28,6 +28,20 @@ interface AuthState {
     permissionsLoaded: boolean;
 }
 
+/** Đọc thời điểm hết hạn (exp, giây) trong JWT; token hỏng coi như hết hạn */
+export function isTokenExpired(token: string, skewSeconds = 10): boolean {
+    try {
+        const payload = token.split('.')[1];
+        if (!payload) return true;
+        const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+        const { exp } = JSON.parse(json) as { exp?: number };
+        if (typeof exp !== 'number') return false;
+        return exp * 1000 <= Date.now() + skewSeconds * 1000;
+    } catch {
+        return true;
+    }
+}
+
 export const useAuthStore = create<AuthState>()(
     persist(
         (set, get) => ({
@@ -117,6 +131,16 @@ export const useAuthStore = create<AuthState>()(
         }),
         {
             name: 'sporthub-auth',
+            // Chỉ lưu token + thông tin hiển thị tối thiểu; quyền luôn tải lại từ máy chủ
+            partialize: (state) => ({
+                user: state.user,
+                token: state.token,
+                isAuthenticated: state.isAuthenticated,
+            }),
+            // Mở lại trình duyệt mà token đã hết hạn thì xoá phiên cũ
+            onRehydrateStorage: () => (state) => {
+                if (state?.token && isTokenExpired(state.token)) state.logout();
+            },
         }
     )
 );

@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.SignalR;
 using SportHub.API.Hubs;
+using SportHub.Application.DTOs.Notifications;
 using SportHub.Application.Interfaces.Services;
 
 namespace SportHub.API.Services;
@@ -17,6 +18,20 @@ public class SignalRNotificationPublisher(
             {
                 title,
                 content
+            });
+    }
+
+    public async Task SendNotificationAsync(int userId, NotificationResponse notification)
+    {
+        await notificationHub.Clients
+            .User(userId.ToString())
+            .SendAsync("ReceiveNotification", new
+            {
+                id = notification.Id,
+                title = notification.Title,
+                content = notification.Content,
+                isRead = notification.IsRead,
+                createdAt = notification.CreatedAt
             });
     }
 

@@ -8,6 +8,12 @@ public interface ITournamentRepository : IRepository<Tournament>
     Task<IEnumerable<Tournament>> GetByFacilityAsync(int facilityId);
     Task<List<Tournament>> GetFilteredAsync(int? facilityId, int? sportId, string? status);
     Task<Tournament?> GetWithMatchesAsync(int tournamentId);
+    /// <summary>Các trận của giải mà AI Rating đã gắn cờ bất thường và chưa được Admin chấp nhận.</summary>
+    Task<HashSet<int>> GetRatingFlaggedMatchIdsAsync(int tournamentId, string flaggedPrefix);
     Task<Tournament?> GetByIdWithDetailsAsync(int tournamentId, bool asNoTracking = false);
     Task AddTeamAsync(TournamentTeam team);
+    /// <summary>Sân con đang hoạt động của cơ sở cho đúng môn, sắp theo Id.</summary>
+    Task<List<SportHub.Domain.Entities.Facility.Court>> GetSchedulableCourtsAsync(int facilityId, int sportId);
+    /// <summary>Sân đã có trận của giải khác bắt đầu trong khoảng [start - 60 phút, end) (giờ Việt Nam).</summary>
+    Task<bool> HasOtherTournamentMatchAsync(int courtId, DateTime start, DateTime end, int excludeTournamentId);
 }

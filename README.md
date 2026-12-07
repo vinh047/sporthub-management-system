@@ -55,7 +55,11 @@ sqllocaldb start MSSQLLocalDB
 ```
 
 Kiểm tra `ConnectionStrings:DefaultConnection` và thay `Jwt:Secret` bằng một
-chuỗi ngẫu nhiên tối thiểu 32 ký tự. Chỉ cần điền `VNPay:TmnCode` và
+chuỗi ngẫu nhiên tối thiểu 32 ký tự.
+Ở môi trường khác Development, `appsettings.json` không chứa khoá: đặt
+`Jwt__Secret` và `PasswordReset__OtpSecret` (≥ 32 byte) qua biến môi trường
+hoặc `dotnet user-secrets`; API dừng ngay khi khởi động nếu thiếu. Tài khoản demo
+chỉ tự tạo khi `Auth:EnableDemoAccounts=true` (đã bật trong appsettings.Development.json). Chỉ cần điền `VNPay:TmnCode` và
 `VNPay:HashSecret` nếu thử thanh toán VNPay.
 
 **Docker Compose là tùy chọn riêng.** Chỉ khi chạy bằng Docker mới cần cung cấp

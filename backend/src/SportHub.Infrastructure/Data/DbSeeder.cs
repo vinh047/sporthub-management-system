@@ -493,9 +493,9 @@ public static class DbSeeder
 
         logger.LogInformation("Seeding time slots...");
 
-        // Peak: 17:00 – 21:00
+        // Peak: 17:00 – 22:00
         var peakStart = new TimeOnly(17, 0);
-        var peakEnd   = new TimeOnly(21, 0);
+        var peakEnd   = new TimeOnly(22, 0);
 
         var slots = new List<TimeSlot>();
         const int startHour = 6;
@@ -741,7 +741,7 @@ public static class DbSeeder
             new() { ParamKey = "CANCELLATION_FREE_HOURS",    ParamValue = "24",    Description = "So gio truoc gio choi duoc huy mien phi" },
             new() { ParamKey = "CANCELLATION_PENALTY_50PCT", ParamValue = "6",     Description = "So gio truoc gio choi bi phat 50%" },
             new() { ParamKey = "PEAK_HOURS_START",           ParamValue = "17:00", Description = "Gio bat dau khung cao diem (HH:mm)" },
-            new() { ParamKey = "PEAK_HOURS_END",             ParamValue = "21:00", Description = "Gio ket thuc khung cao diem (HH:mm)" },
+            new() { ParamKey = "PEAK_HOURS_END",             ParamValue = "22:00", Description = "Gio ket thuc khung cao diem (HH:mm)" },
             new() { ParamKey = "MAX_BOOKING_DAYS_AHEAD",     ParamValue = "30",    Description = "So ngay toi da co the dat truoc" },
             new() { ParamKey = "MAX_SLOTS_PER_BOOKING",      ParamValue = "4",     Description = "So slot toi da trong mot lan dat" },
             new() { ParamKey = "JWT_EXPIRY_MINUTES",         ParamValue = "60",    Description = "Thoi gian het han Access Token (phut)" },

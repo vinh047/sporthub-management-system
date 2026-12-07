@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SportHub.API.Filters;
+using SportHub.Application.DTOs.Social;
 using SportHub.Application.Interfaces.Services;
 
 namespace SportHub.API.Controllers;
@@ -18,6 +19,19 @@ public class SocialAttendanceController(
         CancellationToken ct) =>
         Ok(await attendance.ListAsync(
             sessionId,
+            RequiredUserId,
+            ct));
+
+    /// <summary>Điểm danh bằng mã vé điện tử (SOC-000123) hoặc số điện thoại người chơi.</summary>
+    [HttpPost("check-in")]
+    [RequirePermission("SOCIAL")]
+    public async Task<IActionResult> CheckInByKeyword(
+        int sessionId,
+        [FromBody] SocialCheckInLookupDto input,
+        CancellationToken ct) =>
+        Ok(await attendance.CheckInByKeywordAsync(
+            sessionId,
+            input.Keyword,
             RequiredUserId,
             ct));
 

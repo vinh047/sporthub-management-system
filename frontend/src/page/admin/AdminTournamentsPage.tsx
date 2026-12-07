@@ -12,6 +12,7 @@ import type { TournamentDetailDto, TournamentDto } from '../../api/tournamentApi
 import { Badge, Button, Dialog, Input, Select } from '../../components/ui';
 import { EmptyState, LoadingState } from '../../components/shared';
 import { useAuthStore } from '../../store/authStore';
+import { todayIso, validateNotPast } from '../../utils/validation';
 
 const STATUS_OPTIONS = [
   { value: 'Draft', label: 'Nháp (Draft)' },
@@ -21,7 +22,6 @@ const STATUS_OPTIONS = [
   { value: 'Finished', label: 'Đã kết thúc (Finished)' },
 ];
 
-const todayIso = () => new Date().toLocaleDateString('sv-SE');
 
 export default function AdminTournamentsPage() {
   const user = useAuthStore((s) => s.user);
@@ -86,9 +86,15 @@ export default function AdminTournamentsPage() {
     if (Number(entryFee) < 0 || Number(entryFee) > 100_000_000) {
       errs.entryFee = 'Lệ phí phải từ 0đ đến 100.000.000đ.';
     }
+    if (!Number.isFinite(Number(entryFee))) errs.entryFee = 'Lệ phí phải là số.';
+    if (!startDate) errs.startDate = 'Chọn ngày bắt đầu.';
+    else if (validateNotPast(startDate)) errs.startDate = 'Ngày bắt đầu không được ở quá khứ.';
     if (!registrationDeadline || registrationDeadline.slice(0, 10) > startDate) {
       errs.registrationDeadline = 'Hạn chót đăng ký không được vượt quá ngày bắt đầu.';
+    } else if (validateNotPast(registrationDeadline)) {
+      errs.registrationDeadline = 'Hạn chót đăng ký phải sau thời điểm hiện tại.';
     }
+    if (prizeDescription.trim().length > 2000) errs.prizeDescription = 'Điều lệ & giải thưởng tối đa 2000 ký tự.';
     if (!endDate || endDate < startDate) {
       errs.endDate = 'Ngày kết thúc không được nhỏ hơn ngày bắt đầu.';
     }
@@ -98,7 +104,7 @@ export default function AdminTournamentsPage() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!validateCreateForm()) return;
+    if (submitting || !validateCreateForm()) return;
     setSubmitting(true);
     try {
       const res = await tournamentApi.create({
@@ -169,7 +175,8 @@ export default function AdminTournamentsPage() {
       <div className="grid gap-6 xl:grid-cols-12 items-start">
         <form
           onSubmit={handleCreate}
-          className="space-y-4 rounded-card border border-border bg-surface-raised p-5 xl:col-span-5"
+          noValidate
+          className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-5"
         >
           <h2 className="flex items-center gap-2 text-lg font-bold text-foreground border-b border-border pb-3">
             <Plus size={18} className="text-primary" /> Khởi tạo giải đấu mới
@@ -250,12 +257,15 @@ export default function AdminTournamentsPage() {
             <Input
               label="Ngày bắt đầu *"
               type="date"
+              min={todayIso()}
               value={startDate}
+              error={formErrors.startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
             <Input
               label="Ngày kết thúc *"
               type="date"
+              min={startDate || todayIso()}
               value={endDate}
               error={formErrors.endDate}
               onChange={(e) => setEndDate(e.target.value)}
@@ -273,25 +283,28 @@ export default function AdminTournamentsPage() {
           </Select>
 
           <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-foreground">Điều lệ & Giải thưởng</label>
+            <label className="block text-sm font-medium text-foreground">Điều lệ & giải thưởng</label>
             <textarea
               rows={3}
+              maxLength={2000}
+              aria-invalid={formErrors.prizeDescription ? true : undefined}
               value={prizeDescription}
               onChange={(e) => setPrizeDescription(e.target.value)}
               placeholder="Nhập cơ cấu giải thưởng và điều lệ..."
               className="w-full rounded-control border border-border bg-surface-raised px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
             />
+            {formErrors.prizeDescription && <p role="alert" className="text-sm text-error">{formErrors.prizeDescription}</p>}
           </div>
 
           <Button type="submit" loading={submitting} className="w-full">
-            Khởi tạo Giải đấu
+            Khởi tạo giải đấu
           </Button>
         </form>
 
-        <section className="space-y-4 rounded-card border border-border bg-surface-raised p-5 xl:col-span-7">
+        <section className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-7">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="text-lg font-bold text-foreground">
-              Danh sách Giải đấu ({tournaments.length})
+              Danh sách giải đấu ({tournaments.length})
             </h2>
           </div>
 
@@ -393,7 +406,7 @@ export default function AdminTournamentsPage() {
             </section>
 
             <div className="border-t border-border pt-4">
-              <TournamentBracketPanel key={selectedDetail.id} tournamentId={selectedDetail.id} canManage />
+              <TournamentBracketPanel key={selectedDetail.id} tournamentId={selectedDetail.id} canManage canRate={user?.role === 'ADMIN'} />
             </div>
           </div>
         )}

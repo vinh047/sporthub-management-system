@@ -1,4 +1,4 @@
-﻿using SportHub.Application.DTOs.Facility;
+using SportHub.Application.DTOs.Facility;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Facility;
@@ -8,6 +8,8 @@ namespace SportHub.Application.Services;
 
 public class PricingService(IUnitOfWork uow) : IPricingService
 {
+    private const decimal MaxSlotPrice = 100_000_000m;
+
     public async Task<decimal> CalculateSlotPriceAsync(int courtId, DateOnly playDate, int timeSlotId)
     {
         var court = await uow.Courts.GetWithRelationsAsync(courtId)
@@ -78,6 +80,10 @@ public class PricingService(IUnitOfWork uow) : IPricingService
 
     public async Task UpsertPricePolicyAsync(UpsertPricePolicyRequest request)
     {
+        if (request.FacilityId <= 0 || request.SportId <= 0)
+            throw new ValidationException(["Vui lòng chọn cơ sở và môn thể thao."]);
+        if (request.BasePrice > MaxSlotPrice || request.Rules?.Any(r => r.HourlyRate > MaxSlotPrice) == true)
+            throw new ValidationException(["Giá mỗi khung giờ không được vượt quá 100.000.000đ."]);
         if (request.BasePrice <= 0 || request.WeekendSurchargePercent < 0 ||
             request.WeekendSurchargePercent > 1000)
             throw new ValidationException(["Giá cơ bản phải lớn hơn 0 và phụ thu cuối tuần không được vượt quá 1000%."]);

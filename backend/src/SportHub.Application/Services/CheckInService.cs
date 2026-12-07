@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.CheckIn;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Booking;
-using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
 using SportHub.Domain.Enums;
@@ -15,9 +15,12 @@ public class CheckInService(
     IUnitOfWork uow,
     ICourtStatusNotifier? courtStatusNotifier = null,
     INotificationService? notificationService = null,
-    ILogger<CheckInService>? logger = null) : ICheckInService
+    ILogger<CheckInService>? logger = null,
+    ILoyaltyService? loyaltyService = null) : ICheckInService
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private readonly ILoyaltyService loyalty = loyaltyService ?? new LoyaltyService(uow);
+
+    private static DateOnly Today => VietnamTime.Today;
 
     public async Task<List<CheckInItem>> LookupAsync(string keyword, int staffUserId, bool isAdmin)
     {
@@ -30,11 +33,15 @@ public class CheckInService(
 
         var details = await uow.CheckIns.SearchDetailsAsync(cleanKeyword, Today);
 
-        // Staff chỉ thấy đơn thuộc cơ sở mình
+        // Staff chỉ thấy đơn thuộc cơ sở mình; tra đúng mã đơn của cơ sở khác thì báo rõ (UC11).
         if (!isAdmin)
         {
             var facilityId = await uow.CheckIns.GetStaffFacilityIdAsync(staffUserId);
-            details = details.Where(d => d.Court.FacilityId == facilityId).ToList();
+            var ownFacilityDetails = details.Where(d => d.Court.FacilityId == facilityId).ToList();
+            if (ownFacilityDetails.Count == 0 && details.Any(d =>
+                    string.Equals(d.Booking.BookingCode, cleanKeyword, StringComparison.OrdinalIgnoreCase)))
+                throw new ForbiddenException("Đơn này không thuộc cơ sở bạn đang làm việc.");
+            details = ownFacilityDetails;
         }
 
         return details.Select(ToItem).ToList();
@@ -206,6 +213,10 @@ public class CheckInService(
     {
         if (request.PaymentMethodId <= 0)
             throw new ValidationException(["Phương thức thanh toán không hợp lệ."]);
+        if (request.Amount is <= 0m)
+            throw new ValidationException(["Số tiền thu phải lớn hơn 0."]);
+        if (request.ReferenceCode?.Trim().Length > 100)
+            throw new ValidationException(["Mã tham chiếu tối đa 100 ký tự."]);
 
         var booking = await uow.CheckIns.GetBookingForReceptionAsync(bookingId)
             ?? throw new NotFoundException("Đơn đặt sân", bookingId);
@@ -217,22 +228,36 @@ public class CheckInService(
         if (booking.BookingStatus is BookingStatus.Cancelled or BookingStatus.NoShow)
             throw new ConflictException("Không thể thu tiền cho đơn đã hủy hoặc đã báo vắng mặt.");
 
+        var method = await uow.Payments.GetActiveMethodByIdAsync(request.PaymentMethodId)
+            ?? throw new ValidationException(["Phương thức thanh toán không tồn tại hoặc đã ngừng sử dụng."]);
+
         var paidAmount = CalculateNetPaidAmount(booking);
         var remaining = Math.Max(0m, booking.FinalAmount - paidAmount);
-        var collectAmount = request.Amount.HasValue && request.Amount.Value > 0m
-            ? request.Amount.Value
-            : remaining;
-
-        if (collectAmount <= 0m)
+        if (remaining <= 0m)
             throw new ConflictException("Đơn đặt sân này đã được thanh toán đủ.");
+        var collectAmount = request.Amount ?? remaining;
+        if (collectAmount > remaining)
+            throw new ValidationException([$"Số tiền thu vượt quá số còn phải trả ({remaining:N0}đ)."]);
+
+        // Đơn giữ chỗ đã quá hạn: chỉ xác nhận khi các ô sân vẫn còn trống.
+        var bookingWasHeld = booking.BookingStatus == BookingStatus.Held;
+        if (bookingWasHeld && (booking.HoldExpiresAt is null || booking.HoldExpiresAt <= DateTime.UtcNow))
+        {
+            foreach (var detail in booking.Details)
+            {
+                var status = await uow.Bookings.GetSlotStatusAsync(detail.CourtId, detail.PlayDate, detail.TimeSlotId);
+                if (status != SlotStatuses.Available)
+                    throw new ConflictException("Đơn đã hết hạn giữ chỗ và khung giờ đã có người khác đặt.");
+            }
+        }
 
         booking.PaymentTransactions.Add(new PaymentTransaction
         {
             BookingId = booking.Id,
-            PaymentMethodId = request.PaymentMethodId,
+            PaymentMethodId = method.Id,
             Amount = collectAmount,
             ReferenceCode = string.IsNullOrWhiteSpace(request.ReferenceCode)
-                ? $"POS-PAY-{DateTime.Now:yyMMddHHmmss}"
+                ? $"POS-PAY-{Guid.NewGuid():N}"[..24].ToUpperInvariant()
                 : request.ReferenceCode.Trim(),
             Status = PaymentStatus.Confirmed,
             TransactionType = PaymentTransactionType.Payment,
@@ -240,15 +265,18 @@ public class CheckInService(
             StaffVerifierId = staffUserId
         });
 
-        var bookingWasHeld = booking.BookingStatus == BookingStatus.Held;
         if (bookingWasHeld)
         {
             booking.BookingStatus = BookingStatus.Confirmed;
             booking.HoldExpiresAt = null;
         }
 
+        // Thu đủ tiền thì tích điểm (mỗi đơn chỉ một lần).
+        if (booking.UserId is int memberId && collectAmount >= remaining)
+            await loyalty.AwardPointsAsync(memberId, booking.Id, booking.FinalAmount);
+
         await uow.SaveChangesAsync();
-        await NotifyBookingSlotsAsync(booking, "Confirmed");
+        await NotifyBookingSlotsAsync(booking, SlotStatuses.Confirmed);
         if (bookingWasHeld && booking.UserId is int confirmedUserId && notificationService is not null)
         {
             try
@@ -297,13 +325,18 @@ public class CheckInService(
         var remaining = Math.Max(0m, booking.FinalAmount - paidAmount);
         if (remaining > 0m)
         {
-            var methodId = request.PaymentMethodId ?? 1; // Mặc định tiền mặt tại quầy
+            // Mặc định tiền mặt tại quầy.
+            var method = request.PaymentMethodId is int methodId
+                ? await uow.Payments.GetActiveMethodByIdAsync(methodId)
+                : await uow.Payments.GetMethodByCodeAsync("CASH");
+            if (method is null)
+                throw new ValidationException(["Phương thức thanh toán không tồn tại hoặc đã ngừng sử dụng."]);
             booking.PaymentTransactions.Add(new PaymentTransaction
             {
                 BookingId = booking.Id,
-                PaymentMethodId = methodId,
+                PaymentMethodId = method.Id,
                 Amount = remaining,
-                ReferenceCode = $"POS-CHKOUT-{DateTime.Now:yyMMddHHmmss}",
+                ReferenceCode = $"POS-CHK-{Guid.NewGuid():N}"[..24].ToUpperInvariant(),
                 Status = PaymentStatus.Confirmed,
                 TransactionType = PaymentTransactionType.Payment,
                 ProcessedAt = DateTime.UtcNow,
@@ -336,22 +369,9 @@ public class CheckInService(
             {
                 profile.TotalMatchesPlayed += 1;
 
-                var existingLoyalty = await uow.CheckIns.GetBookingLoyaltyPointsAsync(booking.Id);
-                if (existingLoyalty == 0 && booking.FinalAmount > 0m)
-                {
-                    var earnedPoints = Math.Max(1, (int)Math.Floor(booking.FinalAmount / 10000m));
-                    profile.LoyaltyPoints += earnedPoints;
-                    profile.CurrentTier = ResolveLoyaltyTier(profile.LoyaltyPoints);
-
-                    await uow.CheckIns.AddLoyaltyHistoryAsync(new LoyaltyHistory
-                    {
-                        UserId = booking.UserId.Value,
-                        PointsChanged = earnedPoints,
-                        Reason = $"Check-out hoàn tất đơn đặt sân {booking.BookingCode}",
-                        RelatedBookingId = booking.Id,
-                        CreatedAt = now
-                    });
-                }
+                // Đơn chưa tích điểm lúc thanh toán (VD: thu tiền khi check-out) thì tích tại đây.
+                await uow.SaveChangesAsync();
+                await loyalty.AwardPointsAsync(booking.UserId.Value, booking.Id, booking.FinalAmount);
 
                 await ApplyCheckInReputationIfNeededAsync(booking, profile);
             }
@@ -384,28 +404,18 @@ public class CheckInService(
             throw new ConflictException("Đơn này đã được đánh dấu vắng mặt (No-Show).");
         if (booking.Details.Any(d => d.CheckInLogs.Count > 0))
             throw new ConflictException("Khách đã Check-in nhận sân, không thể đánh dấu vắng mặt.");
+        if (booking.BookingStatus != BookingStatus.Confirmed)
+            throw new ConflictException("Chỉ đánh dấu vắng mặt cho đơn đã xác nhận.");
+        var firstStart = booking.Details.Min(d => d.PlayDate.ToDateTime(d.TimeSlot.StartTime));
+        if (VietnamTime.Now < firstStart)
+            throw new ConflictException("Chưa đến giờ chơi, không thể đánh dấu vắng mặt.");
 
-        booking.BookingStatus = BookingStatus.NoShow;
-        booking.HoldExpiresAt = null;
-
-        if (booking.UserId.HasValue)
-        {
-            var profile = await uow.CheckIns.GetOrCreatePlayerProfileAsync(booking.UserId.Value);
-            if (profile is not null)
-            {
-                profile.TotalNoShows += 1;
-                profile.ReputationScore = Math.Max(0, profile.ReputationScore - 10);
-
-                var noteText = string.IsNullOrWhiteSpace(request.Note) ? "" : $" ({request.Note.Trim()})";
-                await uow.CheckIns.AddReputationHistoryAsync(new ReputationHistory
-                {
-                    UserId = booking.UserId.Value,
-                    ScoreDelta = -10,
-                    Reason = $"Vắng mặt không nhận sân (No-Show) đơn {booking.BookingCode}{noteText}",
-                    RelatedBookingId = booking.Id
-                });
-            }
-        }
+        var note = request.Note?.Trim();
+        var noteText = string.IsNullOrEmpty(note) ? "" : $" ({(note.Length <= 200 ? note : note[..200])})";
+        await BookingNoShowPenalty.ApplyAsync(
+            uow,
+            booking,
+            $"Vắng mặt không nhận sân (No-Show) đơn {booking.BookingCode}{noteText}");
 
         await uow.SaveChangesAsync();
         await RefreshAndNotifySlotsAsync(booking);
@@ -452,6 +462,18 @@ public class CheckInService(
             throw new ConflictException("Không thể hủy đơn đã hoàn tất Check-out.");
         if (booking.BookingStatus == BookingStatus.Cancelled)
             throw new ConflictException("Đơn đặt sân này đã bị hủy trước đó.");
+        if (booking.BookingStatus == BookingStatus.NoShow)
+            throw new ConflictException("Đơn đã đánh dấu vắng mặt, không thể hủy.");
+
+        var refundPercent = request.RefundPercent ?? 0m;
+        if (refundPercent is not (0m or 50m or 100m))
+            throw new ValidationException(["Tỷ lệ hoàn tiền chỉ được là 0, 50 hoặc 100%."]);
+
+        // Hoàn trên số tiền khách đã thực trả; nhân viên xử lý hoàn thủ công (VD: dời/khóa sân bảo trì).
+        var paidAmount = CalculateNetPaidAmount(booking);
+        var refundAmount = decimal.Round(paidAmount * refundPercent / 100m, 0, MidpointRounding.AwayFromZero);
+        if (booking.BookingStatus == BookingStatus.Held)
+            await uow.Promotions.ReleaseVoucherForBookingAsync(booking);
 
         booking.BookingStatus = BookingStatus.Cancelled;
         booking.HoldExpiresAt = null;
@@ -460,11 +482,11 @@ public class CheckInService(
             BookingId = booking.Id,
             CancelledByUserId = staffUserId,
             CancelledAt = DateTime.UtcNow,
-            CancelReason = request.Reason.Trim(),
-            RefundPercent = 0m,
-            RefundAmount = 0m,
-            PenaltyAmount = booking.FinalAmount,
-            RefundStatus = RefundStatus.NotRequired
+            CancelReason = request.Reason.Trim().Length <= 500 ? request.Reason.Trim() : request.Reason.Trim()[..500],
+            RefundPercent = refundPercent,
+            RefundAmount = refundAmount,
+            PenaltyAmount = paidAmount - refundAmount,
+            RefundStatus = refundAmount > 0m ? RefundStatus.ManualRequired : RefundStatus.NotRequired
         };
 
         await uow.SaveChangesAsync();
@@ -482,12 +504,11 @@ public class CheckInService(
     {
         var name = (request.GuestName ?? string.Empty).Trim();
         var phone = (request.GuestPhone ?? string.Empty).Trim();
-        var phoneDigits = new string(phone.Where(char.IsDigit).ToArray());
 
         if (name.Length is < 2 or > 100)
             throw new ValidationException(["Tên người nhận sân phải từ 2 đến 100 ký tự."]);
-        if (phoneDigits.Length is < 9 or > 15)
-            throw new ValidationException(["Số điện thoại người nhận sân không hợp lệ (9–15 chữ số)."]);
+        if (!PhoneNumberRules.IsValidContactPhone(phone))
+            throw new ValidationException(["Số điện thoại người nhận sân không hợp lệ (số di động hoặc cố định Việt Nam)."]);
 
         var booking = await uow.CheckIns.GetBookingForReceptionAsync(bookingId)
             ?? throw new NotFoundException("Đơn đặt sân", bookingId);
@@ -513,23 +534,15 @@ public class CheckInService(
         var profile = existingProfile ?? await uow.CheckIns.GetOrCreatePlayerProfileAsync(booking.UserId.Value);
         if (profile is null) return;
 
-        profile.ReputationScore = Math.Min(100, profile.ReputationScore + 2);
+        ReputationRules.Apply(profile, ReputationRules.CompletedMatchBonus);
         await uow.CheckIns.AddReputationHistoryAsync(new ReputationHistory
         {
             UserId = booking.UserId.Value,
-            ScoreDelta = 2,
+            ScoreDelta = ReputationRules.CompletedMatchBonus,
             Reason = $"Check-in nhận sân đúng giờ đơn {booking.BookingCode}",
             RelatedBookingId = booking.Id
         });
     }
-
-    private static string ResolveLoyaltyTier(int points) => points switch
-    {
-        >= 1000 => "Platinum",
-        >= 500 => "Gold",
-        >= 200 => "Silver",
-        _ => "Bronze"
-    };
 
     private static decimal CalculateNetPaidAmount(Booking booking)
     {

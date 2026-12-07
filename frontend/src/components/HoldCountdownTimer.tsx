@@ -50,7 +50,7 @@ export default function HoldCountdownTimer({ expiresAt, onExpire }: HoldCountdow
   const seconds = (secondsRemaining % 60).toString().padStart(2, '0');
 
   return (
-    <span className="font-mono text-lg font-bold tabular-nums" aria-live="polite">
+    <span role="timer" aria-label={`Còn ${minutes} phút ${seconds} giây`} className="font-mono text-lg font-bold tabular-nums">
       {minutes}:{seconds}
     </span>
   );

@@ -147,7 +147,8 @@ public class TournamentBracketTests
 
     [Theory]
     [InlineData(1, "SingleElimination", "OpenReg")]
-    [InlineData(4, "RoundRobin", "OpenReg")]
+    [InlineData(4, "Swiss", "OpenReg")]
+    [InlineData(1, "RoundRobin", "OpenReg")]
     [InlineData(4, "SingleElimination", "Finished")]
     public async Task Invalid_generation_is_rejected(int teams, string type, string status)
     {
@@ -160,6 +161,73 @@ public class TournamentBracketTests
         var service = new TournamentBracketService(uow, new Recorder());
         await Assert.ThrowsAnyAsync<DomainException>(() => service.GenerateAsync(1, 1, true));
         Assert.Empty(db.TournamentMatches);
+    }
+
+    [Theory]
+    [InlineData(4, 3, 6)]
+    [InlineData(5, 5, 10)]
+    public void Round_robin_pairs_every_team_exactly_once(int teams, int rounds, int matches)
+    {
+        var generated = RoundRobinGenerator.Generate(1, Enumerable.Range(1, teams).ToList());
+        Assert.Equal(matches, generated.Count);
+        Assert.Equal(rounds, generated.Max(m => m.RoundNumber));
+        var pairs = generated.Select(m => (Math.Min(m.Team1Id!.Value, m.Team2Id!.Value), Math.Max(m.Team1Id!.Value, m.Team2Id!.Value))).ToList();
+        Assert.Equal(pairs.Count, pairs.Distinct().Count());
+        // Mỗi lượt một đội chỉ đấu tối đa một trận.
+        foreach (var round in generated.GroupBy(m => m.RoundNumber))
+        {
+            var playing = round.SelectMany(m => new[] { m.Team1Id!.Value, m.Team2Id!.Value }).ToList();
+            Assert.Equal(playing.Count, playing.Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public async Task Round_robin_finishes_after_all_matches_and_ranks_by_wins()
+    {
+        using var db = await CreateDbAsync(3);
+        using var uow = new UnitOfWork(db);
+        (await db.Tournaments.SingleAsync()).TournamentType = "RoundRobin";
+        await db.SaveChangesAsync();
+        var service = new TournamentBracketService(uow, new Recorder());
+        var bracket = await service.GenerateAsync(1, 1, true);
+        Assert.Equal(3, bracket.Matches.Count);
+        Assert.All(bracket.Matches, m => Assert.Null(m.NextMatchId));
+        foreach (var match in bracket.Matches.ToList())
+        {
+            // Đội có mã nhỏ hơn luôn thắng 2-0.
+            var team1Wins = match.Team1Id < match.Team2Id;
+            bracket = await service.RecordSetAsync(1, match.Id, 1, team1Wins ? new(21, 10, bracket.Version) : new(10, 21, bracket.Version), 1, true);
+            Assert.NotEqual("Finished", bracket.Status);
+            bracket = await service.RecordSetAsync(1, match.Id, 2, team1Wins ? new(21, 12, bracket.Version) : new(12, 21, bracket.Version), 1, true);
+        }
+        Assert.Equal("Finished", bracket.Status);
+        Assert.Equal(1, bracket.ChampionTeamId);
+        Assert.NotNull(bracket.Standings);
+        Assert.Equal(new[] { 1, 2, 3 }, bracket.Standings!.Select(s => s.TeamId));
+        Assert.Equal(2, bracket.Standings![0].Wins);
+        Assert.Equal(0, bracket.Standings![2].Wins);
+    }
+
+    [Fact]
+    public async Task Bracket_marks_only_matches_whose_rating_is_still_flagged()
+    {
+        using var db = await CreateDbAsync(4);
+        using var uow = new UnitOfWork(db);
+        var service = new TournamentBracketService(uow, new Recorder());
+        var bracket = await service.GenerateAsync(1, 1, true);
+        var first = bracket.Matches.First(m => m.RoundNumber == 1);
+        var second = bracket.Matches.Last(m => m.RoundNumber == 1);
+        db.SkillRatingHistories.AddRange(
+            new SportHub.Domain.Entities.Player.SkillRatingHistory { UserId = 1, TournamentMatchId = first.Id, ChangeReason = $"{SkillRatingPolicy.FlaggedReasonPrefix} nghi bỏ cuộc" },
+            new SportHub.Domain.Entities.Player.SkillRatingHistory { UserId = 1, TournamentMatchId = second.Id, ChangeReason = $"{SkillRatingPolicy.FlaggedReasonPrefix} nghi bỏ cuộc" },
+            new SportHub.Domain.Entities.Player.SkillRatingHistory { UserId = 1, TournamentMatchId = second.Id, ChangeReason = "Admin đã chấp nhận, tính điểm" });
+        await db.SaveChangesAsync();
+
+        var reloaded = await service.GetAsync(1);
+
+        Assert.True(reloaded.Matches.Single(m => m.Id == first.Id).RatingFlagged);
+        Assert.False(reloaded.Matches.Single(m => m.Id == second.Id).RatingFlagged);
+        Assert.All(reloaded.Matches.Where(m => m.RoundNumber > 1), m => Assert.False(m.RatingFlagged));
     }
 
     private static async Task<SportHubDbContext> CreateDbAsync(int count)

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { CalendarDays, LoaderCircle, MapPin, X } from 'lucide-react';
+import { CalendarDays, MapPin, X } from 'lucide-react';
 import { bookingApi } from '../../api/bookingApi';
 import type { Booking } from '../../api/bookingApi';
 import { getErrorMessage } from '../../api/errors';
+import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
 
 const statusLabels: Record<string, { label: string; className: string }> = {
   Held: { label: 'Chờ thanh toán', className: 'bg-yellow-100 text-yellow-900' },
@@ -22,6 +23,7 @@ const formatDate = (date: string) => {
 export default function MyBookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -30,10 +32,11 @@ export default function MyBookingsPage() {
 
   const loadBookings = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       setBookings(await bookingApi.getMyBookings());
     } catch (error) {
-      toast.error(getErrorMessage(error));
+      setLoadError(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -49,7 +52,7 @@ export default function MyBookingsPage() {
     if (!paymentResult) return;
 
     if (paymentResult === 'processing') {
-      toast('VNPay đã báo giao dịch thành công. Hệ thống đang chờ IPN xác nhận đơn.', { icon: '⏳' });
+      toast('VNPay đã báo giao dịch thành công. Hệ thống đang chờ xác nhận thanh toán để cập nhật đơn.', { icon: '⏳' });
     } else if (paymentResult === 'failed') {
       toast.error('VNPay không xác nhận giao dịch thành công.');
     } else {
@@ -68,6 +71,10 @@ export default function MyBookingsPage() {
       setCancelError('Vui lòng nhập lý do hủy đơn.');
       return;
     }
+    if (cancelReason.trim().length < 3) {
+      setCancelError('Lý do hủy cần ít nhất 3 ký tự.');
+      return;
+    }
 
     setCancelling(true);
     setCancelError(null);
@@ -82,7 +89,7 @@ export default function MyBookingsPage() {
       }
       await loadBookings();
     } catch (error) {
-      toast.error(getErrorMessage(error));
+      setCancelError(getErrorMessage(error));
     } finally {
       setCancelling(false);
     }
@@ -95,29 +102,35 @@ export default function MyBookingsPage() {
         <p className="mt-1 text-sm text-gray-500">Theo dõi trạng thái, thời gian chơi và hủy đơn theo chính sách hoàn tiền.</p>
       </header>
       {loading ? (
-        <div className="flex justify-center py-16"><LoaderCircle className="animate-spin text-red-700" /></div>
+        <LoadingState label="Đang tải đơn đặt sân..." />
+      ) : loadError ? (
+        <ErrorState
+          message={loadError}
+          action={<button type="button" onClick={() => void loadBookings()} className="min-h-10 rounded-xl border border-red-300 bg-white px-4 text-sm font-semibold text-red-700">Thử lại</button>}
+        />
       ) : bookings.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">
-          <CalendarDays className="mx-auto mb-3" />
-          Bạn chưa có đơn đặt sân nào.
-        </div>
+        <EmptyState
+          icon={CalendarDays}
+          title="Bạn chưa có đơn đặt sân nào"
+          action={<Link to="/player/booking" className="inline-flex min-h-10 items-center rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 hover:text-white">Đặt sân ngay</Link>}
+        />
       ) : (
         <div className="space-y-4">
           {bookings.map((booking) => (
-            <article key={booking.id} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <article key={booking.id} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-mono text-sm text-gray-500">{booking.bookingCode}</p>
-                  <h2 className="mt-1 text-lg font-bold">
+                <div className="min-w-0 flex-1">
+                  <p className="break-all font-mono text-sm text-gray-500">{booking.bookingCode}</p>
+                  <h2 className="mt-1 break-words text-lg font-bold">
                     {booking.details.map((detail) => detail.courtName).filter((name, index, names) => names.indexOf(name) === index).join(', ')}
                   </h2>
                   {booking.details.map((detail) => (
                     <p key={detail.id} className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-gray-600">
-                      <MapPin size={14} /> {detail.facilityName} · {formatDate(detail.playDate)} · {detail.startTime.slice(0, 5)}–{detail.endTime.slice(0, 5)}
+                      <MapPin size={14} className="shrink-0" aria-hidden="true" /> {detail.facilityName} · {formatDate(detail.playDate)} · {detail.startTime.slice(0, 5)}–{detail.endTime.slice(0, 5)}
                     </p>
                   ))}
                 </div>
-                <span className={`rounded-full px-3 py-1 text-sm font-semibold ${statusLabels[booking.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${statusLabels[booking.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>
                   {statusLabels[booking.status]?.label ?? booking.status}
                 </span>
               </div>
@@ -131,7 +144,7 @@ export default function MyBookingsPage() {
                       setCancelReason('');
                       setCancelError(null);
                     }}
-                    className="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+                    className="min-h-10 rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
                   >
                     Hủy đơn
                   </button>
@@ -166,14 +179,14 @@ export default function MyBookingsPage() {
         </div>
       )}
       {bookingToCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <section role="dialog" aria-modal="true" aria-labelledby="cancel-booking-title" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="cancel-booking-title" className="dialog-fit w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 shadow-xl sm:p-6">
             <div className="flex items-start justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <h2 id="cancel-booking-title" className="text-xl font-bold">Hủy đơn đặt sân</h2>
-                <p className="mt-1 text-sm text-gray-500">{bookingToCancel.bookingCode}</p>
+                <p className="mt-1 break-all text-sm text-gray-500">{bookingToCancel.bookingCode}</p>
               </div>
-              <button type="button" aria-label="Đóng" disabled={cancelling} onClick={() => setBookingToCancel(null)}>
+              <button type="button" aria-label="Đóng" disabled={cancelling} onClick={() => setBookingToCancel(null)} className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100">
                 <X size={20} />
               </button>
             </div>
@@ -188,7 +201,8 @@ export default function MyBookingsPage() {
                   setCancelReason(event.target.value);
                   setCancelError(null);
                 }}
-                className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2.5"
+                aria-invalid={cancelError ? true : undefined}
+                className={`w-full resize-none rounded-xl border px-3 py-2.5 text-base ${cancelError ? 'border-red-500' : 'border-gray-200'}`}
                 placeholder="Cho chúng tôi biết lý do bạn muốn hủy..."
               />
             </label>
@@ -196,9 +210,9 @@ export default function MyBookingsPage() {
             <p className="text-xs text-gray-500">
               Mức hoàn tiền (nếu có) được tính theo thời điểm hủy. Với giao dịch VNPay, thời gian nhận tiền dự kiến là 1–3 ngày làm việc sau khi yêu cầu hoàn được chấp nhận.
             </p>
-            <div className="flex justify-end gap-3">
-              <button type="button" disabled={cancelling} onClick={() => setBookingToCancel(null)} className="rounded-xl border px-4 py-2 disabled:opacity-60">Quay lại</button>
-              <button type="button" disabled={cancelling} onClick={() => void cancelBooking()} className="rounded-xl bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+              <button type="button" disabled={cancelling} onClick={() => setBookingToCancel(null)} className="min-h-10 rounded-xl border px-4 py-2 disabled:opacity-60">Quay lại</button>
+              <button type="button" disabled={cancelling} onClick={() => void cancelBooking()} className="min-h-10 rounded-xl bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
                 {cancelling ? 'Đang hủy...' : 'Xác nhận hủy'}
               </button>
             </div>

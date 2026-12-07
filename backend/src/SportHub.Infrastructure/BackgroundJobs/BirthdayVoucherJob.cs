@@ -1,16 +1,17 @@
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using SportHub.Application.Common;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Infrastructure.Persistence;
 
 namespace SportHub.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// Chạy mỗi ngày, cấp voucher sinh nhật 50% cho người chơi.
-/// Mỗi người chỉ nhận một voucher sinh nhật trong một năm.
+/// UC24 - Kịch bản sinh nhật: chạy 00:00 hằng ngày (và một lần khi khởi động để bù lần lỡ),
+/// tặng voucher giảm 50% cho người chơi có sinh nhật trong tuần hiện tại (Thứ 2 – Chủ nhật)
+/// và gửi thông báo chúc mừng. Mỗi người chỉ nhận một voucher sinh nhật mỗi năm (không tặng trùng).
 /// </summary>
 public class BirthdayVoucherJob(
     IServiceProvider services,
@@ -20,139 +21,116 @@ public class BirthdayVoucherJob(
     private const string PromoCode = "BIRTHDAY50";
     private const string TemplateCode = "BIRTHDAY_VOUCHER";
     private const string AssignedReason = "BirthdayGift";
+    /// <summary>Khoảng chống tặng trùng: một voucher sinh nhật trong vòng 300 ngày (an toàn qua giao thừa).</summary>
+    private static readonly TimeSpan DuplicateWindow = TimeSpan.FromDays(300);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("BirthdayVoucherJob started");
+        var delay = TimeSpan.FromSeconds(30); // lần đầu: chạy bù ngay sau khi khởi động
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var delay = GetDelayUntilNextRun();
-                logger.LogInformation(
-                    "BirthdayVoucherJob next run in {Delay}",
-                    delay);
-
                 await Task.Delay(delay, stoppingToken);
-
-                if (stoppingToken.IsCancellationRequested)
-                    break;
-
                 await ProcessBirthdayVouchersAsync(stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error in BirthdayVoucherJob");
-
-                try
-                {
-                    await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
             }
+
+            delay = CrmJobSupport.DelayUntilNextMidnight();
+            logger.LogInformation("BirthdayVoucherJob next run in {Delay}", delay);
         }
     }
 
-    /// <summary>
-    /// Có thể gọi trực tiếp để kiểm thử việc cấp voucher.
-    /// </summary>
+    /// <summary>Ngày sinh nhật của người chơi rơi vào năm của <paramref name="reference"/> (29/02 → 28/02 năm không nhuận).</summary>
+    public static DateOnly BirthdayInYear(DateOnly dateOfBirth, int year)
+    {
+        var day = Math.Min(dateOfBirth.Day, DateTime.DaysInMonth(year, dateOfBirth.Month));
+        return new DateOnly(year, dateOfBirth.Month, day);
+    }
+
+    /// <summary>Sinh nhật có rơi vào tuần (Thứ 2 – Chủ nhật) chứa ngày <paramref name="today"/> không.</summary>
+    public static bool IsBirthdayInWeek(DateOnly dateOfBirth, DateOnly today)
+    {
+        var weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var weekEnd = weekStart.AddDays(6);
+        // Tuần có thể vắt qua năm mới: xét sinh nhật trong cả hai năm.
+        foreach (var year in new[] { weekStart.Year, weekEnd.Year }.Distinct())
+        {
+            var birthday = BirthdayInYear(dateOfBirth, year);
+            if (birthday >= weekStart && birthday <= weekEnd)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Có thể gọi trực tiếp để kiểm thử việc cấp voucher.</summary>
     public async Task ProcessBirthdayVouchersAsync(
         CancellationToken cancellationToken = default)
     {
         using var scope = services.CreateScope();
 
-        var db = scope.ServiceProvider
-            .GetRequiredService<SportHubDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<SportHubDbContext>();
+        var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
 
-        var notificationService = scope.ServiceProvider
-            .GetRequiredService<INotificationService>();
-
-        var vietnamTime = GetVietnamTime();
-        var today = DateOnly.FromDateTime(vietnamTime);
-        var yearStartUtc = new DateTime(
-            vietnamTime.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var nextYearStartUtc = yearStartUtc.AddYears(1);
-
-        var nowUtc = DateTime.UtcNow;
-
-        var promotion = await db.Promotions
-            .FirstOrDefaultAsync(
-                p => p.PromoCode == PromoCode &&
-                     p.IsActive &&
-                     p.StartDate <= nowUtc &&
-                     p.EndDate >= nowUtc,
-                cancellationToken);
-
+        var promotion = await CrmJobSupport.EnsurePromotionAsync(
+            db, PromoCode, "Quà sinh nhật - giảm 50%", 50m, cancellationToken);
         if (promotion is null)
         {
-            logger.LogWarning(
-                "Birthday promotion {PromoCode} is missing, inactive or expired.",
-                PromoCode);
+            logger.LogWarning("Birthday promotion {PromoCode} is inactive or expired.", PromoCode);
             return;
         }
 
-        var birthdayPlayers = await db.PlayerProfiles
+        var today = VietnamTime.Today;
+        var candidates = await db.PlayerProfiles
             .Include(p => p.User)
-            .Where(p =>
-                p.DateOfBirth.HasValue &&
-                p.DateOfBirth.Value.Month == today.Month &&
-                p.DateOfBirth.Value.Day == today.Day &&
-                p.User.IsActive)
+            .Where(p => p.DateOfBirth.HasValue && p.User.IsActive)
             .ToListAsync(cancellationToken);
+        var birthdayPlayers = candidates
+            .Where(p => IsBirthdayInWeek(p.DateOfBirth!.Value, today))
+            .ToList();
 
         if (birthdayPlayers.Count == 0)
         {
-            logger.LogInformation("No players have birthday today.");
+            logger.LogInformation("No players have birthday this week.");
             return;
         }
 
-        var playerIds = birthdayPlayers
-            .Select(p => p.UserId)
-            .ToList();
-
-        var alreadyReceived = await db.UserVouchers
-            .Where(v =>
-                playerIds.Contains(v.UserId) &&
-                v.PromotionId == promotion.Id &&
-                v.CreatedAt >= yearStartUtc &&
-                v.CreatedAt < nextYearStartUtc)
+        var playerIds = birthdayPlayers.Select(p => p.UserId).ToList();
+        var recentSince = DateTime.UtcNow - DuplicateWindow;
+        var alreadyReceived = (await db.UserVouchers
+            .Where(v => playerIds.Contains(v.UserId) &&
+                        v.PromotionId == promotion.Id &&
+                        v.CreatedAt >= recentSince)
             .Select(v => v.UserId)
             .Distinct()
-            .ToListAsync(cancellationToken);
-
-        var alreadyReceivedSet = alreadyReceived.ToHashSet();
+            .ToListAsync(cancellationToken)).ToHashSet();
 
         var assignedCount = 0;
-
         foreach (var player in birthdayPlayers)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (alreadyReceivedSet.Contains(player.UserId))
+            if (!alreadyReceived.Add(player.UserId))
                 continue;
 
-            var voucher = new Domain.Entities.Loyalty.UserVoucher
+            db.UserVouchers.Add(new Domain.Entities.Loyalty.UserVoucher
             {
                 UserId = player.UserId,
                 PromotionId = promotion.Id,
                 AssignedReason = AssignedReason,
                 IsUsed = false,
                 CreatedAt = DateTime.UtcNow
-            };
-
-            db.UserVouchers.Add(voucher);
+            });
             await db.SaveChangesAsync(cancellationToken);
-
             assignedCount++;
-            alreadyReceivedSet.Add(player.UserId);
 
             try
             {
@@ -164,7 +142,8 @@ public class BirthdayVoucherJob(
                         ["FullName"] = player.User.FullName,
                         ["Discount"] = "50",
                         ["PromoCode"] = PromoCode
-                    });
+                    },
+                    cancellationToken);
             }
             catch (Exception ex)
             {
@@ -175,37 +154,6 @@ public class BirthdayVoucherJob(
             }
         }
 
-        logger.LogInformation(
-            "BirthdayVoucherJob completed. Assigned {Count} vouchers.",
-            assignedCount);
-    }
-
-    private static DateTime GetVietnamTime()
-    {
-        TimeZoneInfo timeZone;
-
-        try
-        {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(
-                "Asia/Ho_Chi_Minh");
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(
-                "SE Asia Standard Time");
-        }
-
-        return TimeZoneInfo.ConvertTimeFromUtc(
-            DateTime.UtcNow,
-            timeZone);
-    }
-
-    private static TimeSpan GetDelayUntilNextRun()
-    {
-        var now = GetVietnamTime();
-
-        var nextRun = now.Date.AddDays(1).AddMinutes(5);
-
-        return nextRun - now;
+        logger.LogInformation("BirthdayVoucherJob completed. Assigned {Count} vouchers.", assignedCount);
     }
 }

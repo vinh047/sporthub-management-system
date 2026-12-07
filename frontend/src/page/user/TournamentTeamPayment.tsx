@@ -40,11 +40,11 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
       {!eligible && !confirmed && !free && <p className="text-muted">Đã đóng thanh toán hoặc đội không còn đủ điều kiện. Vui lòng liên hệ ban tổ chức nếu cần hỗ trợ.</p>}
       <div className="flex flex-wrap gap-2">
         {eligible && !free && payable && (
-          <Button type="button" size="sm" loading={paying} disabled={loading || !loaded} onClick={() => void pay()}>
+          <Button type="button" size="sm" className="min-h-10" loading={paying} disabled={loading || !loaded} onClick={() => void pay()}>
             {paying ? 'Đang chuyển đến VNPay…' : pending ? 'Tiếp tục với VNPay' : status === 'Failed' ? 'Thanh toán lại qua VNPay' : 'Thanh toán qua VNPay'}
           </Button>
         )}
-        {!free && <Button type="button" size="sm" variant="outline" loading={loading} disabled={paying} onClick={refresh}>Kiểm tra trạng thái</Button>}
+        {!free && <Button type="button" size="sm" variant="outline" className="min-h-10" loading={loading} disabled={paying} onClick={refresh}>Kiểm tra trạng thái</Button>}
       </div>
     </section>
   );

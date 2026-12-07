@@ -1,5 +1,6 @@
 
 using Microsoft.Extensions.Logging;
+using SportHub.Application.Common;
 using SportHub.Application.DTOs.Auth;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -16,7 +17,8 @@ public class AuthService(
     IOtpHasher otpHasher,
     IPasswordResetOtpSender otpSender,
     ILogger<AuthService> logger,
-    INotificationService? notificationService = null) : IAuthService
+    INotificationService? notificationService = null,
+    AuthOptions? authOptions = null) : IAuthService
 {
     private const string PlayerRole = "PLAYER";
     private const string StaffRole = "STAFF";
@@ -25,7 +27,7 @@ public class AuthService(
     private const int MaxOtpAttempts = 5;
     private const int MaxOtpRequestsPerHour = 3;
 
-    // Tài khoản Demo
+    // Tài khoản Demo: chỉ tự tạo khi bật Auth:EnableDemoAccounts (Development).
     private static readonly Dictionary<string, (string FullName, string RoleCode, string[] Passwords)>
         DemoAccounts = new()
         {
@@ -52,40 +54,28 @@ public class AuthService(
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
         var fullName = request.FullName?.Trim() ?? string.Empty;
-        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
         var password = request.Password ?? string.Empty;
         var confirmPassword = request.ConfirmPassword ?? string.Empty;
 
         var errors = new List<string>();
+        InputRules.ValidateFullName(fullName, errors);
+        InputRules.ValidatePhone(phone, errors);
+        InputRules.ValidateNewPassword(password, errors);
 
-        if (string.IsNullOrWhiteSpace(fullName))
-            errors.Add("Vui lòng nhập họ tên.");
-
-        if (fullName.Length > 100)
-            errors.Add("Họ tên không được vượt quá 100 ký tự.");
-
-        if (phone.Length < 9 || phone.Length > 15 ||
-            !phone.All(char.IsDigit))
-        {
-            errors.Add("Số điện thoại không hợp lệ.");
-        }
-
-        if (password.Length < 6)
-            errors.Add("Mật khẩu phải có ít nhất 6 ký tự.");
-
-        if (password != confirmPassword)
+        if (string.IsNullOrEmpty(confirmPassword))
+            errors.Add("Vui lòng nhập xác nhận mật khẩu.");
+        else if (password != confirmPassword)
             errors.Add("Mật khẩu xác nhận không khớp.");
 
-        if (request.DateOfBirth.HasValue && request.DateOfBirth.Value > DateOnly.FromDateTime(DateTime.Today))
-        {
-            errors.Add("Ngày sinh không được lớn hơn ngày hiện tại.");
-        }
+        InputRules.ValidateDateOfBirth(request.DateOfBirth, errors);
 
         if (errors.Count > 0)
             throw new ValidationException(errors);
 
+        // Đặc tả UC01: SĐT đã tồn tại trả về 400 Bad Request.
         if (await uow.Users.GetByPhoneNumberAsync(phone) is not null)
-            throw new ConflictException("Số điện thoại đã được đăng ký.");
+            throw new DomainException("Số điện thoại đã được đăng ký.");
 
         var playerRole = await uow.Users.GetRoleByCodeAsync(PlayerRole)
             ?? throw new InvalidOperationException(
@@ -143,13 +133,17 @@ public class AuthService(
     // Đăng nhập
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
     {
-        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
         var password = request.Password ?? string.Empty;
+
+        if (string.IsNullOrEmpty(phone) || string.IsNullOrEmpty(password))
+            throw new ValidationException(["Vui lòng nhập số điện thoại và mật khẩu."]);
 
         var user = await uow.Users.GetForLoginAsync(phone);
 
-        // Kiểm tra và tạo tài khoản Demo nếu chưa tồn tại
-        if (DemoAccounts.TryGetValue(phone, out var demo) &&
+        // Kiểm tra và tạo tài khoản Demo nếu chưa tồn tại (chỉ khi bật cấu hình)
+        if (authOptions?.EnableDemoAccounts == true &&
+            DemoAccounts.TryGetValue(phone, out var demo) &&
             demo.Passwords.Contains(password))
         {
             var roleEntity = await uow.Users.GetRoleByCodeAsync(demo.RoleCode);
@@ -275,21 +269,6 @@ public class AuthService(
             user.AvatarUrl);
     }
 
-    // Cập nhật thông tin môn thể thao
-    public async Task UpdateSportProfileAsync(
-        int userId,
-        UpdateSportProfileRequest request)
-    {
-        if (!request.Sports.Any())
-        {
-            throw new ValidationException(
-                ["Phải chọn ít nhất 1 môn thể thao."]);
-        }
-
-        // TODO: Upsert UserFavoriteSport records
-        await uow.SaveChangesAsync();
-    }
-
     // Cập nhật thông tin tài khoản
     public async Task<MeResponse> UpdateAccountAsync(
         int userId,
@@ -299,21 +278,11 @@ public class AuthService(
             ?? throw new NotFoundException("Tài khoản", userId);
 
         var fullName = request.FullName?.Trim() ?? string.Empty;
-        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
 
         var errors = new List<string>();
-
-        if (string.IsNullOrWhiteSpace(fullName))
-            errors.Add("Vui lòng nhập họ tên.");
-
-        if (fullName.Length > 100)
-            errors.Add("Họ tên không được vượt quá 100 ký tự.");
-
-        if (phone.Length < 9 || phone.Length > 15 ||
-            !phone.All(char.IsDigit))
-        {
-            errors.Add("Số điện thoại không hợp lệ.");
-        }
+        InputRules.ValidateFullName(fullName, errors);
+        InputRules.ValidatePhone(phone, errors);
 
         if (errors.Count > 0)
             throw new ValidationException(errors);
@@ -325,7 +294,7 @@ public class AuthService(
 
             if (existingUser is not null)
             {
-                throw new ConflictException(
+                throw new DomainException(
                     "Số điện thoại đã được tài khoản khác sử dụng.");
             }
         }
@@ -359,8 +328,7 @@ public class AuthService(
         if (string.IsNullOrWhiteSpace(currentPassword))
             errors.Add("Vui lòng nhập mật khẩu hiện tại.");
 
-        if (newPassword.Length < 6)
-            errors.Add("Mật khẩu mới phải có ít nhất 6 ký tự.");
+        InputRules.ValidateNewPassword(newPassword, errors, "Mật khẩu mới");
 
         if (newPassword != confirmPassword)
             errors.Add("Mật khẩu xác nhận không khớp.");
@@ -368,10 +336,11 @@ public class AuthService(
         if (errors.Count > 0)
             throw new ValidationException(errors);
 
+        // 400 thay vì 401: người dùng vẫn đang đăng nhập hợp lệ, chỉ nhập sai mật khẩu cũ.
         if (!passwordHasher.Verify(currentPassword, user.PasswordHash))
         {
-            throw new UnauthorizedException(
-                "Mật khẩu hiện tại không chính xác.");
+            throw new ValidationException(
+                ["Mật khẩu hiện tại không chính xác."]);
         }
 
         if (passwordHasher.Verify(newPassword, user.PasswordHash))
@@ -393,10 +362,9 @@ public class AuthService(
     public async Task RequestPasswordResetAsync(
         ForgotPasswordRequest request)
     {
-        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
 
-        if (phone.Length < 9 || phone.Length > 15 ||
-            !phone.All(char.IsDigit))
+        if (!InputRules.IsVietnamPhone(phone))
         {
             // Không tiết lộ thông tin tài khoản.
             return;
@@ -487,24 +455,18 @@ public class AuthService(
     public async Task ResetPasswordAsync(
         ResetPasswordRequest request)
     {
-        var phone = request.PhoneNumber?.Trim() ?? string.Empty;
+        var phone = InputRules.NormalizePhone(request.PhoneNumber);
         var otp = request.Otp?.Trim() ?? string.Empty;
         var newPassword = request.NewPassword ?? string.Empty;
         var confirmPassword = request.ConfirmNewPassword ?? string.Empty;
 
         var errors = new List<string>();
-
-        if (phone.Length < 9 || phone.Length > 15 ||
-            !phone.All(char.IsDigit))
-        {
-            errors.Add("Số điện thoại không hợp lệ.");
-        }
+        InputRules.ValidatePhone(phone, errors);
 
         if (otp.Length != 6 || !otp.All(char.IsDigit))
             errors.Add("Mã xác minh phải gồm 6 chữ số.");
 
-        if (newPassword.Length < 6)
-            errors.Add("Mật khẩu mới phải có ít nhất 6 ký tự.");
+        InputRules.ValidateNewPassword(newPassword, errors, "Mật khẩu mới");
 
         if (newPassword != confirmPassword)
             errors.Add("Mật khẩu xác nhận không khớp.");

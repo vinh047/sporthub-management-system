@@ -45,6 +45,22 @@ export interface TimeSlotRevenueBreakdown {
   bookedCount: number;
 }
 
+/** Doanh thu theo nguồn: Online, POS, Social, Tournament. */
+export interface RevenueSourceBreakdown {
+  source: string;
+  label: string;
+  revenue: number;
+  count: number;
+}
+
+/** Tiền đã thu theo phương thức thanh toán (giao dịch đã xác nhận). */
+export interface PaymentMethodRevenueBreakdown {
+  methodCode: string;
+  methodName: string;
+  amount: number;
+  transactionCount: number;
+}
+
 export interface RevenueReportResponse {
   facilityId: number;
   facilityName: string;
@@ -65,6 +81,8 @@ export interface RevenueReportResponse {
   facilityBreakdown: FacilityRevenueBreakdown[];
   sportBreakdown: SportRevenueBreakdown[];
   peakHourBreakdown: TimeSlotRevenueBreakdown[];
+  sourceBreakdown?: RevenueSourceBreakdown[] | null;
+  paymentMethodBreakdown?: PaymentMethodRevenueBreakdown[] | null;
 }
 
 export interface CourtOccupancy {

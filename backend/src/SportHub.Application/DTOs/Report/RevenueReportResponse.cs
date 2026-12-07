@@ -19,5 +19,7 @@ public record RevenueReportResponse(
     int PeakBookedSlots = 0,
     List<FacilityRevenueBreakdown>? FacilityBreakdown = null,
     List<SportRevenueBreakdown>? SportBreakdown = null,
-    List<TimeSlotRevenueBreakdown>? PeakHourBreakdown = null
+    List<TimeSlotRevenueBreakdown>? PeakHourBreakdown = null,
+    List<RevenueSourceBreakdown>? SourceBreakdown = null,
+    List<PaymentMethodRevenueBreakdown>? PaymentMethodBreakdown = null
 );

@@ -12,6 +12,12 @@ namespace SportHub.Application.Services;
 
 public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : ITournamentPaymentService
 {
+    /// <summary>
+    /// Giao dịch chờ quá lâu (link VNPay hết hạn sau 15 phút, IPN trễ tối đa vài giờ) được coi là bỏ dở,
+    /// cho phép đội trưởng tạo thanh toán mới thay vì bị kẹt vĩnh viễn.
+    /// </summary>
+    public static readonly TimeSpan AbandonedPendingAfter = TimeSpan.FromHours(24);
+
     public async Task<TournamentVnPayPaymentLinkResponse> CreateVnPayPaymentAsync(
         int tournamentId, int teamId, int userId, string clientIp, CancellationToken cancellationToken = default)
     {
@@ -20,6 +26,8 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
         {
             var (tournament, team) = await GetOwnedTeamAsync(tournamentId, teamId, userId);
             var now = DateTime.UtcNow;
+            if (tournament.EntryFee <= 0)
+                throw new ConflictException("Giải đấu miễn lệ phí, đội không cần thanh toán.");
             if (tournament.Matches.Count > 0 && !tournament.Matches.Any(m => m.Team1Id == team.Id || m.Team2Id == team.Id))
                 throw new ConflictException("Nhánh đấu đã được chốt và đội không có trong nhánh. Không thể tạo thanh toán mới.");
             if (tournament.Status is not ("OpenReg" or "DrawCompleted" or "InProgress") || team.Status == "Disqualified")
@@ -28,6 +36,13 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
             var latest = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(teamId);
             if (latest?.Status == PaymentStatus.Confirmed)
                 throw new ConflictException("Đội đã thanh toán lệ phí giải đấu.");
+            if (latest?.Status == PaymentStatus.Pending && latest.CreatedAt + AbandonedPendingAfter <= now)
+            {
+                // Link đã hết hạn từ lâu và không có IPN: đánh dấu thất bại để IPN muộn (nếu có) bị từ chối "02".
+                latest.Status = PaymentStatus.Failed;
+                latest.ProcessedAt = now;
+                latest = null;
+            }
             if (latest?.Status == PaymentStatus.Pending)
             {
                 var expiry = GetExpiry(latest.CreatedAt, tournament.RegistrationDeadline);
@@ -93,6 +108,9 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
                 return await CompleteAsync("04", "Invalid amount");
             if (payment.Status == PaymentStatus.Confirmed)
                 return await CompleteAsync("00", "Already confirmed");
+            // Chuẩn VNPay: giao dịch không còn chờ (đã thất bại/hết hạn) thì không cập nhật lại → chống ghi nhận trùng.
+            if (payment.Status != PaymentStatus.Pending)
+                return await CompleteAsync("02", "Order already confirmed");
             if (responseCode == "00" && status == "00")
             {
                 if (!parameters.TryGetValue("vnp_TransactionNo", out var transactionNo) || string.IsNullOrWhiteSpace(transactionNo) ||

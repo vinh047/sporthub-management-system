@@ -21,17 +21,20 @@ public class TournamentBracketController(ITournamentBracketService service) : Ap
             await service.GetAsync(tournamentId)));
 
     /// <summary>
-    /// Tạo nhánh đấu.
+    /// Khóa đăng ký và sinh nhánh đấu. Body tùy chọn: { "seedingMode": "Registration" | "Random" | "SkillRating" }.
     /// </summary>
     [HttpPost]
     [Authorize(Roles = "ADMIN,STAFF")]
     [RequirePermission("TOURNAMENT")]
-    public async Task<ActionResult<BaseResponse<TournamentBracketDto>>> Generate(int tournamentId)
+    public async Task<ActionResult<BaseResponse<TournamentBracketDto>>> Generate(
+        int tournamentId,
+        [FromBody] GenerateBracketRequest? request = null)
         => Ok(BaseResponse<TournamentBracketDto>.Ok(
             await service.GenerateAsync(
                 tournamentId,
                 RequiredUserId,
-                CurrentUserRole == "ADMIN")));
+                CurrentUserRole == "ADMIN",
+                request?.SeedingMode)));
 
     /// <summary>
     /// Ghi nhận kết quả từng set.

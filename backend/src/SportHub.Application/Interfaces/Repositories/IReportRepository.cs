@@ -16,4 +16,9 @@ public interface IReportRepository
     Task<List<SocialSession>> GetActiveSocialSessionsAsync(DateOnly from, DateOnly to, int? facilityId = null, int? sportId = null);
     Task<List<Tournament>> GetTournamentsInRangeAsync(DateOnly from, DateOnly to, int? facilityId = null, int? sportId = null);
     Task<List<PaymentTransaction>> GetConfirmedTournamentPaymentsAsync(IReadOnlyCollection<int> tournamentTeamIds);
+    /// <summary>Giao dịch thu tiền đã xác nhận (kèm phương thức) của các đơn đặt sân, vé Social và đội giải.</summary>
+    Task<List<PaymentTransaction>> GetConfirmedPaymentsAsync(
+        IReadOnlyCollection<int> bookingIds,
+        IReadOnlyCollection<int> socialParticipantIds,
+        IReadOnlyCollection<int> tournamentTeamIds);
 }

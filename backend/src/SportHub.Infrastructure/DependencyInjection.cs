@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SportHub.Application.Common;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Infrastructure.BackgroundJobs;
@@ -37,6 +38,14 @@ public static class DependencyInjection
         }));
         services.AddSingleton(new HttpClient());
         services.AddScoped<IVnPayGateway, VnPayGateway>();
+        services.AddSingleton<IOptions<VietQrOptions>>(Options.Create(new VietQrOptions
+        {
+            BankId = configuration["VietQR:BankId"] ?? "970422",
+            AccountNo = configuration["VietQR:AccountNo"] ?? "0000000000",
+            AccountName = configuration["VietQR:AccountName"] ?? "SPORTHUB",
+            Template = configuration["VietQR:Template"] ?? "compact2"
+        }));
+        services.AddSingleton<IVietQrGenerator, VietQrGenerator>();
 
         // Unit of Work & Repositories
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -82,7 +91,8 @@ public static class DependencyInjection
             Encoding.UTF8.GetByteCount(passwordResetOptions.OtpSecret) < 32)
         {
             throw new InvalidOperationException(
-                "PasswordReset:OtpSecret must contain at least 32 bytes.");
+                "PasswordReset:OtpSecret chưa được cấu hình hoặc ngắn hơn 32 byte. " +
+                "Hãy đặt biến môi trường PasswordReset__OtpSecret hoặc dùng dotnet user-secrets.");
         }
 
         services.Configure<PasswordResetOptions>(options =>
@@ -95,8 +105,12 @@ public static class DependencyInjection
         });
 
 
-        services.AddScoped<IPasswordResetOtpSender, DevelopmentPasswordResetOtpSender>();
         services.AddSingleton<IOtpHasher, HmacOtpHasher>();
+        services.AddSingleton(new AuthOptions
+        {
+            EnableDemoAccounts = string.Equals(
+                configuration["Auth:EnableDemoAccounts"], "true", StringComparison.OrdinalIgnoreCase)
+        });
 
         var useDevelopmentSender = string.Equals(
     configuration["PasswordReset:UseDevelopmentSender"],

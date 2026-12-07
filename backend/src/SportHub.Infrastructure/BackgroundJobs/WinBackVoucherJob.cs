@@ -27,43 +27,26 @@ public class WinBackVoucherJob(
         CancellationToken stoppingToken)
     {
         logger.LogInformation("WinBackVoucherJob started");
+        var delay = TimeSpan.FromSeconds(45); // lần đầu: chạy bù ngay sau khi khởi động
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var delay = GetDelayUntilNextRun();
-
-                logger.LogInformation(
-                    "WinBackVoucherJob next run in {Delay}",
-                    delay);
-
                 await Task.Delay(delay, stoppingToken);
-
-                if (stoppingToken.IsCancellationRequested)
-                    break;
-
                 await ProcessWinBackVouchersAsync(stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error in WinBackVoucherJob");
-
-                try
-                {
-                    await Task.Delay(
-                        TimeSpan.FromMinutes(5),
-                        stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
             }
+
+            delay = CrmJobSupport.DelayUntilNextMidnight();
+            logger.LogInformation("WinBackVoucherJob next run in {Delay}", delay);
         }
     }
 
@@ -84,18 +67,13 @@ public class WinBackVoucherJob(
         var nowUtc = DateTime.UtcNow;
         var inactiveBefore = nowUtc.AddDays(-InactiveDays);
 
-        var promotion = await db.Promotions
-            .FirstOrDefaultAsync(
-                p => p.PromoCode == PromoCode &&
-                     p.IsActive &&
-                     p.StartDate <= nowUtc &&
-                     p.EndDate >= nowUtc,
-                cancellationToken);
+        var promotion = await CrmJobSupport.EnsurePromotionAsync(
+            db, PromoCode, "Nhớ bạn quá, quay lại sân chơi nhé! - giảm 20%", 20m, cancellationToken);
 
         if (promotion is null)
         {
             logger.LogWarning(
-                "Win-back promotion {PromoCode} is missing, inactive or expired.",
+                "Win-back promotion {PromoCode} is inactive or expired.",
                 PromoCode);
             return;
         }
@@ -172,9 +150,11 @@ public class WinBackVoucherJob(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Nếu đã nhận voucher sau lần booking gần nhất,
-            // người chơi chưa tạo chu kỳ Win-back mới.
-            if (latestVoucherMap.ContainsKey(player.UserId))
+            // Không tặng trùng: đã nhận voucher Win-back sau lần đặt sân gần nhất thì
+            // phải phát sinh đơn mới rồi vắng tiếp 30 ngày mới được tặng lại.
+            if (latestVoucherMap.TryGetValue(player.UserId, out var latestVoucherAt) &&
+                lastBookingMap.TryGetValue(player.UserId, out var lastBookingAt) &&
+                latestVoucherAt >= lastBookingAt)
             {
                 continue;
             }
@@ -206,7 +186,8 @@ public class WinBackVoucherJob(
                         ["FullName"] = player.User.FullName,
                         ["Discount"] = "20",
                         ["PromoCode"] = PromoCode
-                    });
+                    },
+                    cancellationToken);
             }
             catch (Exception ex)
             {
@@ -220,33 +201,5 @@ public class WinBackVoucherJob(
         logger.LogInformation(
             "WinBackVoucherJob completed. Assigned {Count} vouchers.",
             assignedCount);
-    }
-
-    private static TimeSpan GetDelayUntilNextRun()
-    {
-        var now = GetVietnamTime();
-        var nextRun = now.Date.AddDays(1).AddMinutes(10);
-
-        return nextRun - now;
-    }
-
-    private static DateTime GetVietnamTime()
-    {
-        TimeZoneInfo timeZone;
-
-        try
-        {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(
-                "Asia/Ho_Chi_Minh");
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(
-                "SE Asia Standard Time");
-        }
-
-        return TimeZoneInfo.ConvertTimeFromUtc(
-            DateTime.UtcNow,
-            timeZone);
     }
 }
