@@ -27,6 +27,10 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
   const [rateTarget, setRateTarget] = useState<BracketMatch | null>(null);
   const [ratingMatchId, setRatingMatchId] = useState<number | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
+  const selectedMatchCompleted = selected?.match.status === 'Completed';
+  const completedWinnerName = selected?.match.winnerTeamId === selected?.match.team1Id
+    ? selected?.match.team1Name
+    : selected?.match.team2Name;
   const acceptFlagged = async () => {
     if (!rateTarget || ratingMatchId !== null) return;
     setRatingMatchId(rateTarget.id); setRateError(null);
@@ -47,7 +51,19 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
     try {
       const result = generate ? await tournamentBracketApi.generate(tournamentId, seedingMode)
         : await tournamentBracketApi.recordSet(tournamentId, selected!.match.id, selected!.match.sets.length + 1, Number(first), Number(second), selected!.version);
-      accept(result); setSelected(null); setConfirmGenerate(false);
+      accept(result);
+      if (generate) {
+        setConfirmGenerate(false);
+      } else {
+        const selectedMatch = selected!;
+        const updatedMatch = result.matches.find((match) => match.id === selectedMatch.match.id);
+        if (!updatedMatch) throw new Error('Không tìm thấy trận đấu vừa cập nhật trong nhánh mới.');
+        setSelected({ match: updatedMatch, version: result.version });
+        setFirst(''); setSecond('');
+        toast.success(updatedMatch.status === 'Completed'
+          ? 'Đã chốt trận đấu; kết quả đã cập nhật vào nhánh.'
+          : `Đã lưu set ${updatedMatch.sets.length}; nhập set tiếp theo khi trận đấu kết thúc.`);
+      }
     } catch (err) { setActionError(getErrorMessage(err)); refresh(); }
     finally { busy.current = false; setSaving(false); }
   };
@@ -90,11 +106,12 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
         </div>
       </div>
     </Dialog>
-    <Dialog open={selected !== null} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }} title={`Nhập điểm set ${(selected?.match.sets.length ?? 0) + 1}`}>
-      <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void run(false); }}>
+    <Dialog open={selected !== null} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }} title={selectedMatchCompleted ? 'Trận đấu đã hoàn thành' : `Nhập điểm set ${(selected?.match.sets.length ?? 0) + 1}`}>
+      <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!selectedMatchCompleted) void run(false); }}>
         <p className="text-sm text-muted">
-          Nhập điểm của set vừa kết thúc. Mỗi set không được hòa; điểm đã lưu sẽ khóa và cập nhật nhánh trực tiếp.
-          Khi một đội thắng đủ 2 set, trận được chốt và đội thắng tự đi tiếp.
+          {selectedMatchCompleted
+            ? 'Tỉ số trận đấu đã được lưu. Bạn có thể đóng hộp thoại để tiếp tục quản lý các trận khác.'
+            : 'Nhập điểm của set vừa kết thúc. Mỗi set không được hòa; điểm đã lưu sẽ khóa. Trận chỉ chốt khi một đội thắng đủ 2 set.'}
         </p>
         {selected && selected.match.sets.length > 0 && (
           <div className="rounded-control border border-border bg-surface p-3 text-sm">
@@ -110,11 +127,24 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
           </div>
         )}
         {selected && <p className="text-xs text-muted">Trận {selected.match.matchOrder}: {selected.match.team1Name ?? 'Đội 1'} gặp {selected.match.team2Name ?? 'Đội 2'}.</p>}
-        <Input label={`${selected?.match.team1Name ?? 'Đội 1'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} placeholder="Ví dụ: 11" />
-        <Input label={`${selected?.match.team2Name ?? 'Đội 2'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} placeholder="Ví dụ: 8" />
-        {selected && bracket && selected.version !== bracket.version && <p role="alert" className="text-warning">Nhánh vừa được cập nhật. Đóng hộp nhập và mở lại trận để lấy dữ liệu mới nhất.</p>}
-        {actionError && <p role="alert" className="text-error">{actionError}</p>}
-        <Button type="submit" loading={saving} disabled={selected?.version !== bracket?.version}>Xác nhận điểm set</Button>
+        {selectedMatchCompleted ? (
+          <div className="space-y-3">
+            <p role="status" className="rounded-control bg-success/10 p-3 text-sm text-success">
+              {isRoundRobin
+                ? 'Bảng xếp hạng đã được cập nhật.'
+                : `${completedWinnerName ?? 'Đội thắng'} đã được cập nhật vào vị trí tương ứng ở vòng tiếp theo. Trận tiếp theo sẵn sàng khi đã đủ cả hai đội.`}
+            </p>
+            <Button type="button" variant="outline" onClick={() => setSelected(null)}>Đóng</Button>
+          </div>
+        ) : (
+          <>
+            <Input label={`${selected?.match.team1Name ?? 'Đội 1'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} placeholder="Ví dụ: 11" />
+            <Input label={`${selected?.match.team2Name ?? 'Đội 2'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} placeholder="Ví dụ: 8" />
+            {selected && bracket && selected.version !== bracket.version && <p role="alert" className="text-warning">Nhánh vừa được cập nhật. Đóng hộp nhập và mở lại trận để lấy dữ liệu mới nhất.</p>}
+            {actionError && <p role="alert" className="text-error">{actionError}</p>}
+            <Button type="submit" loading={saving} disabled={selected?.version !== bracket?.version}>Xác nhận điểm set</Button>
+          </>
+        )}
       </form>
     </Dialog>
   </section>;

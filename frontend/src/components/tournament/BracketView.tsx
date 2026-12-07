@@ -29,6 +29,22 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
     const ready = match.team1Id != null && match.team2Id != null && !['Completed', 'Walkover'].includes(match.status);
     const rated = match.status === 'Completed' && match.ratingFlagged === true;
     const when = scheduleLabel(match.scheduledStartTime);
+    const waitingFor = [1, 2]
+      .filter((slot) => (slot === 1 ? match.team1Id : match.team2Id) == null)
+      .map((slot) => bracket.matches.find(
+        (candidate) => candidate.nextMatchId === match.id && candidate.nextSlot === slot,
+      ))
+      .filter((source): source is BracketMatch => source !== undefined);
+    const waitingSummary = (source: BracketMatch) => {
+      const sourceName = `Trận ${source.matchOrder}, vòng ${source.roundNumber}`;
+      if (source.status === 'InProgress') {
+        return `${sourceName} đang đấu (${source.sets.length} set; cần thắng 2 set)`;
+      }
+      if (source.status === 'Completed' || source.status === 'Walkover') {
+        return `${sourceName} đã xong; cần tải lại nhánh`;
+      }
+      return `Chờ ${sourceName} hoàn tất`;
+    };
     return <article key={match.id} aria-label={`${roundLabel(match.roundNumber)}, trận ${match.matchOrder}`}
       className="flex flex-col justify-between gap-2 rounded-control border border-border bg-surface-raised p-3 text-sm shadow-design-sm"
       style={style}>
@@ -52,7 +68,15 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
       ) : <p className="text-xs text-muted">{match.status === 'Walkover' ? 'Miễn đấu' : 'Chưa xếp sân, giờ'}</p>}
       {onScore && ready ? <Button size="sm" variant="outline" onClick={() => onScore(match)}>Nhập set {match.sets.length + 1}</Button>
         : onAcceptFlagged && rated ? <Button size="sm" variant="ghost" loading={ratingMatchId === match.id} disabled={ratingMatchId != null && ratingMatchId !== match.id} onClick={() => onAcceptFlagged(match)}>Chấp nhận trận gắn cờ</Button>
-        : <span className="text-xs text-muted">{match.winnerTeamId ? 'Đã xác định đội thắng' : ready ? 'Chờ cập nhật điểm' : 'Chờ đội từ vòng trước'}</span>}
+        : <div className="text-xs text-muted">
+          {match.winnerTeamId
+            ? 'Đã xác định đội thắng'
+            : ready
+              ? 'Chờ cập nhật điểm'
+              : waitingFor.length > 0
+                ? <><span className="font-semibold">Chưa thể nhập tỉ số:</span> {waitingFor.map(waitingSummary).join('; ')}.</>
+                : 'Chờ đội từ vòng trước'}
+        </div>}
     </article>;
   };
   if (isRoundRobin) {

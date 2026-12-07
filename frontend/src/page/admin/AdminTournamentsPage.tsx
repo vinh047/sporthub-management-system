@@ -38,6 +38,7 @@ export default function AdminTournamentsPage() {
   const [tournaments, setTournaments] = useState<TournamentDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const [facilityId, setFacilityId] = useState('');
   const [sportId, setSportId] = useState('');
@@ -132,6 +133,7 @@ export default function AdminTournamentsPage() {
       setName('');
       setPrizeDescription('');
       setFormErrors({});
+      setCreateOpen(false);
       await loadAll();
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -178,18 +180,22 @@ export default function AdminTournamentsPage() {
             Tạo giải đấu mới, quản lý danh sách đội đăng ký, lệ phí và nhánh đấu trực tiếp.
           </p>
         </div>
+        <Button type="button" onClick={() => setCreateOpen(true)}>
+          <Plus size={16} aria-hidden="true" /> Thêm giải đấu
+        </Button>
       </header>
 
       <div className="grid gap-6 xl:grid-cols-12 items-start">
-        <form
-          onSubmit={handleCreate}
-          noValidate
-          className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-5"
+        <Dialog
+          open={createOpen}
+          onOpenChange={(open) => {
+            if (!submitting) setCreateOpen(open);
+          }}
+          title="Khởi tạo giải đấu mới"
+          description="Nhập thông tin giải đấu. Các trường có dấu * là bắt buộc."
+          size="lg"
         >
-          <h2 className="flex items-center gap-2 text-lg font-bold text-foreground border-b border-border pb-3">
-            <Plus size={18} className="text-primary" /> Khởi tạo giải đấu mới
-          </h2>
-
+          <form onSubmit={handleCreate} noValidate className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
               label="Cơ sở tổ chức *"
@@ -307,9 +313,10 @@ export default function AdminTournamentsPage() {
           <Button type="submit" loading={submitting} className="w-full">
             Khởi tạo giải đấu
           </Button>
-        </form>
+          </form>
+        </Dialog>
 
-        <section className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-7">
+        <section className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-12">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="text-lg font-bold text-foreground">
               Danh sách giải đấu ({tournaments.length})
@@ -319,7 +326,7 @@ export default function AdminTournamentsPage() {
           {loading ? (
             <LoadingState label="Đang tải danh sách giải đấu…" />
           ) : tournaments.length === 0 ? (
-            <EmptyState icon={Trophy} title="Chưa có giải đấu nào" description="Tạo giải đấu mới ở khung bên trái." />
+            <EmptyState icon={Trophy} title="Chưa có giải đấu nào" description="Chọn “Thêm giải đấu” để tạo giải đấu đầu tiên." />
           ) : (
             <div className="overflow-x-auto rounded-control border border-border">
               <table className="w-full text-xs">
