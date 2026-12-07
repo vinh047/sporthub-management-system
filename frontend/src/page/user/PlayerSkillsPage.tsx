@@ -154,11 +154,15 @@ export default function PlayerSkillsPage() {
           </div>
           <div>
             <h2 className="font-bold text-gray-900">Trình độ thể thao</h2>
-            <p className="text-sm text-gray-500">Cập nhật trình độ hiện tại của bạn.</p>
+            <p className="text-sm text-gray-500">Khai báo trình độ ban đầu khi chưa thi đấu giải.</p>
           </div>
         </div>
 
         <form onSubmit={handleUpdateSkill} className="mt-5">
+          <p className="mb-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">
+            Điểm trình độ chỉ dùng để xếp hạt giống và đánh giá trong giải đấu; không giới hạn đăng ký Social.
+            Sau các trận đấu giải, hệ thống tự điều chỉnh điểm theo kết quả thi đấu.
+          </p>
           <label htmlFor="skillLevel" className="mb-2 block text-sm font-medium text-gray-700">
             Trình độ của bạn
           </label>

@@ -186,7 +186,7 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
   const openRegisterModal = (tournament: TournamentDto) => {
     if (!isAuthenticated) {
       toast.error('Vui lòng đăng nhập để đăng ký đội tham gia giải đấu.');
-      navigate('/login');
+      navigate('/login', { state: { from: location } });
       return;
     }
     setRegisterTarget(tournament);

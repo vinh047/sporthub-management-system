@@ -6,6 +6,7 @@ import {
   Building,
   CalendarDays,
   ChartColumn,
+  Dumbbell,
   LayoutDashboard,
   Megaphone,
   Bell,
@@ -155,8 +156,18 @@ const staff: Record<Area, MenuGroup[]> = {
       items: [
         {
           to: '/admin/facilities',
-          label: 'Cơ sở, sân & bộ môn',
+          label: 'Cơ sở',
           icon: Building,
+        },
+        {
+          to: '/admin/courts',
+          label: 'Sân',
+          icon: Store,
+        },
+        {
+          to: '/admin/sports',
+          label: 'Bộ môn',
+          icon: Dumbbell,
         },
         {
           to: '/admin/pricing',

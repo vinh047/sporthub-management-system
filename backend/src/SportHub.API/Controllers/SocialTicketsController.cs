@@ -25,8 +25,4 @@ public class SocialTicketsController(ISocialTicketService service) : ApiControll
     [HttpPost("{id:int}/cancel")]
     public async Task<IActionResult> Cancel(int id) => Ok(await service.CancelAsync(id, RequiredUserId));
 
-    /// <summary>Giả lập "Xác nhận đã chuyển khoản" VietQR cho vé đang giữ slot (UC28).</summary>
-    [HttpPost("{id:int}/confirm-payment")]
-    public async Task<IActionResult> ConfirmPayment(int id)
-        => Ok(await service.SimulatePaymentAsync(id, RequiredUserId));
 }

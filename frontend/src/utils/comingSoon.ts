@@ -17,7 +17,7 @@ type Member = keyof typeof MEMBERS;
  * Ai làm xong chức năng nào thì đổi nút đó sang link thật và xóa dòng tương ứng ở đây.
  */
 export const FEATURES = {
-  payment: { name: 'Thanh toán VietQR', owner: 'TV5', uc: 'UC28' },
+  payment: { name: 'Thanh toán VNPay sandbox', owner: 'TV5', uc: 'UC28' },
   notifications: { name: 'Thông báo và CRM tự động', owner: 'TV2', uc: 'UC24' },
 } as const satisfies Record<string, { name: string; owner: Member; uc: string }>;
 

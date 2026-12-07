@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using SportHub.Application.Common;
+using SportHub.Application.Exceptions;
 using SportHub.Domain.Exceptions;
 using System.Net;
 using System.Text.Json;
@@ -56,6 +57,10 @@ public class GlobalExceptionHandler(RequestDelegate next, ILogger<GlobalExceptio
             Domain.Exceptions.ValidationException ve => (
                 HttpStatusCode.BadRequest,
                 BaseResponse<object>.Fail("Dữ liệu không hợp lệ.", ve.Errors.ToList())),
+
+            PaymentGatewayUnavailableException pge => (
+                HttpStatusCode.ServiceUnavailable,
+                BaseResponse<object>.Fail(pge.Message)),
 
             NotFoundException nfe => (
                 HttpStatusCode.NotFound,

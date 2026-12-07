@@ -67,6 +67,29 @@ public class PromotionController(IPromotionService promotionService) : ApiContro
         => Ok(BaseResponse<IEnumerable<UserVoucherResponse>>.Ok(
             await promotionService.GetWalletAsync(RequiredUserId)));
 
+    [HttpGet("eligible")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<IReadOnlyList<EligibleVoucherResponse>>>> GetEligible(
+        [FromQuery] int bookingId)
+        => Ok(BaseResponse<IReadOnlyList<EligibleVoucherResponse>>.Ok(
+            await promotionService.GetEligibleBookingVouchersAsync(bookingId, RequiredUserId)));
+
+    [HttpPost("eligible-amount")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<IReadOnlyList<EligibleVoucherResponse>>>> GetEligibleForAmount(
+        [FromBody] EligibleAmountVouchersRequest request)
+        => Ok(BaseResponse<IReadOnlyList<EligibleVoucherResponse>>.Ok(
+            await promotionService.GetEligibleVouchersForAmountAsync(
+                request.OrderAmount, RequiredUserId, request.IsOffPeak)));
+
+    [HttpPost("auto-apply")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<PromotionDiscountResponse?>>> ApplyBest(
+        [FromBody] ApplyBestVoucherRequest request)
+        => Ok(BaseResponse<PromotionDiscountResponse?>.Ok(
+            await promotionService.ApplyBestVoucherAsync(request.BookingId, RequiredUserId),
+            "Đã tự động áp dụng voucher có lợi nhất nếu đủ điều kiện."));
+
     [HttpPost("{id:int}/claim")]
     [Authorize(Roles = "PLAYER")]
     public async Task<ActionResult<BaseResponse<UserVoucherResponse>>> Claim(int id)

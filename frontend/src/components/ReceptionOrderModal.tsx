@@ -137,12 +137,6 @@ export default function ReceptionOrderModal({
     }
   };
 
-  const handleSlotCheckIn = (slot: ReceptionBookingSlot) =>
-    runAction(`in-${slot.bookingDetailId}`, async () => {
-      await checkInApi.checkIn(slot.bookingDetailId, defaultChannel);
-      sync(await checkInApi.getBookingOrder(resolvedId), `Đã Check-in ${slot.courtName}`);
-    });
-
   const handleUndoSlot = (slot: ReceptionBookingSlot) =>
     runAction(`undo-${slot.bookingDetailId}`, async () => {
       sync(await checkInApi.undoSlotCheckIn(slot.bookingDetailId), 'Đã hoàn tác Check-in');
@@ -356,20 +350,10 @@ export default function ReceptionOrderModal({
                         Đã vào lúc {toDateTime(slot.checkInAt)}
                       </span>
                     ) : (
-                      <span className="text-muted">Chưa nhận sân</span>
+                      <span className="text-muted">Chờ Check-in theo đơn</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    {!slot.checkedIn && order.bookingStatus === 'Confirmed' && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        loading={busy === `in-${slot.bookingDetailId}`}
-                        onClick={() => handleSlotCheckIn(slot)}
-                      >
-                        Check-in
-                      </Button>
-                    )}
                     {slot.checkedIn && order.bookingStatus !== 'Completed' && (
                       <Button
                         type="button"

@@ -38,8 +38,13 @@ export interface Court {
   sportId: number;
   sportName: string;
   courtName: string;
-  courtType: string;
   isActive: boolean;
+}
+
+export interface ConfiguredTimeSlot {
+  id: number;
+  startTime: string;
+  endTime: string;
 }
 
 export interface SlotAvailability {
@@ -74,7 +79,6 @@ export interface CreateCourtRequest {
   facilityId: number;
   sportId: number;
   courtName: string;
-  courtType: 'Indoor' | 'Outdoor';
 }
 
 export interface CreateCourtsRequest {
@@ -82,7 +86,6 @@ export interface CreateCourtsRequest {
   sportId: number;
   namePrefix: string;
   count: number;
-  courtType: 'Indoor' | 'Outdoor';
 }
 
 export interface LockCourtRequest {

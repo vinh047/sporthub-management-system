@@ -34,7 +34,15 @@ export default function LoginPage({ audience }: { audience: LoginAudience }) {
   const requestedReturnPath =
     requestedPathname &&
     (isPlayerPortal
-      ? requestedPathname.startsWith('/player/') || requestedPathname === '/vouchers'
+      ? requestedPathname === '/player' ||
+        requestedPathname.startsWith('/player/') ||
+        requestedPathname === '/vouchers' ||
+        requestedPathname === '/social' ||
+        requestedPathname.startsWith('/social/') ||
+        requestedPathname === '/tournaments' ||
+        requestedPathname.startsWith('/tournaments/') ||
+        requestedPathname === '/facilities' ||
+        requestedPathname === '/home'
       : requestedPathname === '/staff' ||
         requestedPathname.startsWith('/staff/') ||
         requestedPathname === '/admin' ||

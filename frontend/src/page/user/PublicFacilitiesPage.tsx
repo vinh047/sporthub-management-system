@@ -92,6 +92,16 @@ export default function PublicFacilitiesPage() {
           <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Cơ sở và bảng giá</h1>
           <p className="mt-2 text-muted">Xem thông tin cơ sở, các sân đang hoạt động và giá theo ngày chơi đã chọn.</p>
         </header>
+        {facilityId && sportId && (
+          <div className="-mt-4 flex justify-end">
+            <Link
+              to={`/player/booking?facilityId=${facilityId}&sportId=${sportId}&date=${playDate}`}
+              className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white hover:bg-primary-hover hover:text-white"
+            >
+              Đặt sân ngay
+            </Link>
+          </div>
+        )}
 
         {loading ? (
           <LoadingState label="Đang tải danh sách cơ sở..." />
@@ -177,7 +187,6 @@ export default function PublicFacilitiesPage() {
                   </div>
                 )}
                 <p className="mt-3 text-xs text-muted">Giá cuối tuần đã bao gồm phụ thu theo cấu hình. Giá được lấy từ sân đầu tiên của cơ sở/bộ môn, cùng chính sách giá áp dụng cho ngày đã chọn.</p>
-                <Link to={`/player/booking?facilityId=${facilityId}&sportId=${sportId}&date=${playDate}`} className="mt-5 inline-flex min-h-10 items-center rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover hover:text-white">Đặt sân</Link>
               </section>
             </section>
           </>

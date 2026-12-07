@@ -77,6 +77,7 @@ if (seedRequested)
 if (app.Environment.IsDevelopment())
 {
     await app.Services.SeedDevelopmentDataAsync();
+    await DbSeeder.SeedAsync(app.Services);
 }
 
 // Global Exception Handler

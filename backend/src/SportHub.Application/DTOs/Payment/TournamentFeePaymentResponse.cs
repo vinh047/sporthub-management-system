@@ -13,6 +13,7 @@ public record TournamentFeePaymentResponse(
     string? ReferenceCode,
     string? PaymentUrl,
     DateTime CreatedAt,
-    DateTime? ProcessedAt
+    DateTime? ProcessedAt,
+    bool PaidByVoucher = false
 );
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import {
@@ -46,7 +46,7 @@ export default function ReceptionPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<{ message: string; forbidden: boolean } | null>(null);
-  const [checkingInId, setCheckingInId] = useState<number | null>(null);
+  const [checkingInBookingId, setCheckingInBookingId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -85,16 +85,16 @@ export default function ReceptionPage() {
   };
 
   const handleCheckIn = async (row: CheckInItem) => {
-    if (checkingInId !== null) return;
-    setCheckingInId(row.bookingDetailId);
+    if (checkingInBookingId !== null) return;
+    setCheckingInBookingId(row.bookingId);
     try {
-      await checkInApi.checkIn(row.bookingDetailId, channelForKeyword(keyword, channel));
-      toast.success(`Đã check-in ${row.customerName} – ${row.courtName}`);
+      await checkInApi.checkInAllSlots(row.bookingId, channelForKeyword(keyword, channel));
+      toast.success(`Đã check-in toàn đơn ${row.bookingCode} – ${row.customerName}`);
       reload();
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
-      setCheckingInId(null);
+      setCheckingInBookingId(null);
     }
   };
 
@@ -107,6 +107,21 @@ export default function ReceptionPage() {
       return rows.filter((r) => r.bookingStatus === 'Completed');
     return rows;
   }, [rows, statusFilter]);
+
+  const bookingGroups = useMemo(() => {
+    const groups = new Map<number, CheckInItem[]>();
+    filteredRows.forEach((row) => {
+      const group = groups.get(row.bookingId) ?? [];
+      group.push(row);
+      groups.set(row.bookingId, group);
+    });
+
+    return Array.from(groups, ([bookingId, bookingRows]) => ({
+      bookingId,
+      rows: bookingRows,
+      slots: rows.filter((row) => row.bookingId === bookingId),
+    }));
+  }, [filteredRows, rows]);
 
   return (
     <div className="space-y-6">
@@ -260,51 +275,85 @@ export default function ReceptionPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredRows.map((row) => (
-                  <tr
-                    key={row.bookingDetailId}
-                    onClick={() => setSelectedBookingId(row.bookingId)}
-                    className="cursor-pointer border-t border-border transition-colors hover:bg-surface"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap font-semibold text-primary">
-                      <Clock size={14} className="inline mr-1" />
-                      {hhmm(row.startTime)}–{hhmm(row.endTime)}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-foreground">{row.courtName}</td>
-                    <td className="px-4 py-3 font-mono font-semibold text-foreground underline decoration-dotted">
-                      {row.bookingCode}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-foreground">{row.customerName}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted">{row.phone ?? '—'}</td>
-                    <td className="px-4 py-3">
-                      <Badge variant={row.bookingStatus === 'Completed' ? 'primary' : 'neutral'}>
-                        {STATUS_TEXT[row.bookingStatus] ?? row.bookingStatus}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {row.checkedIn ? (
-                        <span className="text-xs font-semibold text-foreground">
-                          Đã vào {row.checkedInAt ? toLocalTime(row.checkedInAt) : ''}
-                        </span>
-                      ) : row.bookingStatus === 'Confirmed' ? (
-                        <Button size="sm" loading={checkingInId === row.bookingDetailId} disabled={checkingInId !== null} onClick={() => void handleCheckIn(row)}>
-                          <LogIn size={13} /> Check-in
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSelectedBookingId(row.bookingId)}
-                      >
-                        <ExternalLink size={13} /> Quản lý / Check-out
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {bookingGroups.map(({ bookingId, rows: groupRows, slots }) => {
+                  const checkedInCount = slots.filter((slot) => slot.checkedIn).length;
+                  const firstRow = groupRows[0];
+                  const canCheckInAll =
+                    statusFilter !== 'checkedIn' &&
+                    firstRow.bookingStatus === 'Confirmed' &&
+                    checkedInCount < slots.length;
+
+                  return (
+                    <Fragment key={bookingId}>
+                      {groupRows.map((row, index) => (
+                        <tr
+                          key={row.bookingDetailId}
+                          onClick={() => setSelectedBookingId(row.bookingId)}
+                          className="cursor-pointer border-t border-border transition-colors hover:bg-surface"
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap font-semibold text-primary">
+                            <Clock size={14} className="inline mr-1" />
+                            {hhmm(row.startTime)}–{hhmm(row.endTime)}
+                          </td>
+                          <td className="px-4 py-3 font-medium text-foreground">{row.courtName}</td>
+                          <td className="px-4 py-3 font-mono font-semibold text-foreground underline decoration-dotted">
+                            {row.bookingCode}
+                          </td>
+                          <td className="px-4 py-3 font-medium text-foreground">{row.customerName}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-muted">{row.phone ?? '—'}</td>
+                          <td className="px-4 py-3">
+                            <Badge variant={row.bookingStatus === 'Completed' ? 'primary' : 'neutral'}>
+                              {STATUS_TEXT[row.bookingStatus] ?? row.bookingStatus}
+                            </Badge>
+                          </td>
+                          {index === 0 && (
+                            <td
+                              rowSpan={groupRows.length}
+                              className="px-4 py-3 whitespace-nowrap"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {canCheckInAll ? (
+                                <div className="space-y-1">
+                                  <Button
+                                    size="sm"
+                                    loading={checkingInBookingId === bookingId}
+                                    disabled={checkingInBookingId !== null}
+                                    onClick={() => void handleCheckIn(firstRow)}
+                                  >
+                                    <LogIn size={13} /> Check-in cả đơn
+                                  </Button>
+                                  {checkedInCount > 0 && (
+                                    <p className="text-xs text-muted">
+                                      Đã vào {checkedInCount}/{slots.length} khung giờ
+                                    </p>
+                                  )}
+                                </div>
+                              ) : checkedInCount > 0 ? (
+                                <span className="text-xs font-semibold text-foreground">
+                                  Đã vào {checkedInCount}/{slots.length} khung giờ
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted">—</span>
+                              )}
+                            </td>
+                          )}
+                          <td
+                            className="px-4 py-3 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setSelectedBookingId(row.bookingId)}
+                            >
+                              <ExternalLink size={13} /> Quản lý / Check-out
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

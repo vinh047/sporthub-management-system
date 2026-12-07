@@ -21,6 +21,14 @@ const STATUS_OPTIONS = [
   { value: 'InProgress', label: 'Đang thi đấu (InProgress)' },
   { value: 'Finished', label: 'Đã kết thúc (Finished)' },
 ];
+const CREATE_STATUS_OPTIONS = STATUS_OPTIONS.filter(({ value }) => value === 'Draft' || value === 'OpenReg');
+const MANUAL_STATUS_TRANSITIONS: Record<string, string[]> = {
+  Draft: ['Draft', 'OpenReg', 'Finished'],
+  OpenReg: ['OpenReg', 'Draft', 'Finished'],
+  DrawCompleted: ['DrawCompleted', 'Finished'],
+  InProgress: ['InProgress', 'Finished'],
+  Finished: ['Finished'],
+};
 
 
 export default function AdminTournamentsPage() {
@@ -277,7 +285,7 @@ export default function AdminTournamentsPage() {
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
-            {STATUS_OPTIONS.map((opt) => (
+            {CREATE_STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </Select>
@@ -345,7 +353,10 @@ export default function AdminTournamentsPage() {
                           onChange={(e) => void handleChangeStatus(t.id, e.target.value)}
                           className="rounded-control border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground"
                         >
-                          {STATUS_OPTIONS.map((opt) => (
+                          {STATUS_OPTIONS.filter((opt) =>
+                            (MANUAL_STATUS_TRANSITIONS[t.status] ?? [t.status]).includes(opt.value)
+                            && (opt.value !== 'Draft' || t.registeredTeamsCount === 0)
+                          ).map((opt) => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
                         </select>

@@ -137,7 +137,6 @@ public class FacilityPricingTests
             FacilityId = 1,
             SportId = 1,
             CourtName = "Court 1",
-            CourtType = CourtType.Indoor
         });
         context.TimeSlots.AddRange(
             new TimeSlot { Id = 1, SlotIndex = 1, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0) },

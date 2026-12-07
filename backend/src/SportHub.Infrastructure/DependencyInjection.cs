@@ -38,15 +38,6 @@ public static class DependencyInjection
         }));
         services.AddSingleton(new HttpClient());
         services.AddScoped<IVnPayGateway, VnPayGateway>();
-        services.AddSingleton<IOptions<VietQrOptions>>(Options.Create(new VietQrOptions
-        {
-            BankId = configuration["VietQR:BankId"] ?? "970422",
-            AccountNo = configuration["VietQR:AccountNo"] ?? "0000000000",
-            AccountName = configuration["VietQR:AccountName"] ?? "SPORTHUB",
-            Template = configuration["VietQR:Template"] ?? "compact2"
-        }));
-        services.AddSingleton<IVietQrGenerator, VietQrGenerator>();
-
         // Unit of Work & Repositories
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();
@@ -135,6 +126,7 @@ public static class DependencyInjection
 
         // Background Jobs
         services.AddHostedService<HoldSlotExpiryJob>();
+        services.AddHostedService<SocialTicketHoldExpiryJob>();
         services.AddHostedService<NoShowScannerJob>();
         services.AddHostedService<BirthdayVoucherJob>();
         services.AddHostedService<WinBackVoucherJob>();

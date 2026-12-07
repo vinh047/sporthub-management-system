@@ -29,8 +29,16 @@ export interface SocialFilters {
   minSkill?: number;
   maxSkill?: number;
 }
+export interface SocialTimeSlot {
+  id: number;
+  slotIndex: number;
+  startTime: string;
+  endTime: string;
+}
 const root = '/social-sessions';
 export const socialApi = {
+  timeSlots: async (signal?: AbortSignal) =>
+    (await axiosInstance.get<SocialTimeSlot[]>(`${root}/time-slots`, { signal })).data,
   list: async (params: SocialFilters = {}, signal?: AbortSignal) =>
     (await axiosInstance.get<SocialSession[]>(root, { params, signal })).data,
   detail: async (id: number, signal?: AbortSignal) =>

@@ -4,11 +4,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Auth;
 using SportHub.Application.DTOs.Payment;
+using SportHub.Application.DTOs.Social;
 using SportHub.Application.DTOs.Tournament;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Application.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Facility;
+using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
 using SportHub.Domain.Entities.Social;
@@ -87,6 +89,79 @@ public sealed class AccountSocialTournamentRulesTests
         Assert.Equal("SOC-000123", SocialTicketPolicy.TicketCode(123));
         Assert.Equal(123, SocialTicketPolicy.ParseTicketCode("soc-000123"));
         Assert.Null(SocialTicketPolicy.ParseTicketCode("SOC-abc"));
+    }
+
+    [Fact]
+    public async Task Social_vnpay_hold_automatically_applies_best_eligible_voucher()
+    {
+        using var db = CreateDb();
+        var role = new Role { Id = 1, RoleCode = "PLAYER", RoleName = "Người chơi" };
+        var player = new User
+        {
+            Id = 5,
+            FullName = "Player",
+            PhoneNumber = "0912345678",
+            PasswordHash = "x",
+            IsActive = true,
+            PlayerProfile = new PlayerProfile { UserId = 5, ReputationScore = 100 },
+            UserRole = new UserRole { UserId = 5, Role = role }
+        };
+        var staff = new User { Id = 7, FullName = "Staff", PhoneNumber = "0900000007", PasswordHash = "x" };
+        var facility = new Facility { Id = 1, Name = "Cơ sở", Address = "Địa chỉ", Hotline = "0900000001" };
+        var sport = new Sport { Id = 1, SportCode = "BAD", SportName = "Cầu lông" };
+        var promotion = new Promotion
+        {
+            Id = 1,
+            PromoCode = "FLAT20K",
+            Title = "Giảm 20.000đ",
+            DiscountType = "FixedAmount",
+            DiscountValue = 20_000m,
+            MinOrderAmount = 0,
+            UsageLimitPerUser = 1,
+            StartDate = DateTime.UtcNow.AddDays(-1),
+            EndDate = DateTime.UtcNow.AddDays(10),
+            IsActive = true
+        };
+        db.AddRange(role, player, staff, facility, sport,
+            new PaymentMethod { Id = 1, MethodCode = "VNPAY", MethodName = "VNPay" },
+            new PaymentMethod { Id = 2, MethodCode = "QR_TRANSFER", MethodName = "Chuyển khoản" },
+            new PaymentMethod { Id = 3, MethodCode = "MOCK_ONLINE", MethodName = "Thanh toán giả lập" },
+            new SocialSession
+            {
+                Id = 1,
+                FacilityId = facility.Id,
+                SportId = sport.Id,
+                CreatedByStaffId = staff.Id,
+                Title = "Social",
+                PlayDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2)),
+                StartTime = new TimeOnly(18, 0),
+                EndTime = new TimeOnly(20, 0),
+                MaxParticipants = 8,
+                FeePerSlot = 50_000m,
+                Status = "Published"
+            },
+            promotion,
+            new UserVoucher { Id = 11, UserId = player.Id, PromotionId = promotion.Id, Promotion = promotion });
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var service = new SocialTicketService(
+            uow,
+            new SocialTicketRepository(db),
+            promotions: new PromotionService(uow));
+        var onlineMethods = await service.PaymentMethodsAsync();
+        Assert.Equal(["VNPAY"], onlineMethods.Select(method => method.MethodCode));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            service.ReserveAsync(1, player.Id, new ReserveSocialTicketDto(2)));
+
+        var ticket = await service.ReserveAsync(1, player.Id, new ReserveSocialTicketDto(1));
+
+        Assert.Equal("PendingPayment", ticket.Status);
+        Assert.Equal(20_000m, ticket.DiscountAmount);
+        Assert.Equal("FLAT20K", ticket.PromoCode);
+        Assert.Equal(30_000m, ticket.AmountDue);
+        Assert.Equal(30_000m, (await db.PaymentTransactions.SingleAsync()).Amount);
+        Assert.True((await db.UserVouchers.SingleAsync()).IsUsed);
     }
 
     [Fact]

@@ -118,6 +118,105 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
     public async Task<IEnumerable<UserVoucherResponse>> GetWalletAsync(int userId)
         => (await uow.Promotions.GetUserVouchersAsync(userId)).Select(ToVoucherResponse);
 
+    public async Task<IReadOnlyList<EligibleVoucherResponse>> GetEligibleBookingVouchersAsync(
+        int bookingId, int userId)
+    {
+        var booking = await LoadBookingForVoucherAsync(bookingId, userId);
+        var now = DateTime.UtcNow;
+        var tierDiscount = GetTierDiscount(booking);
+        var isOffPeak = IsOffPeak(booking);
+        var result = new List<EligibleVoucherResponse>();
+
+        foreach (var voucher in await uow.Promotions.GetUserVouchersAsync(userId))
+        {
+            if (voucher.Id == booking.UserVoucherId)
+            {
+                result.Add(new(voucher.Id, voucher.Promotion.PromoCode, voucher.Promotion.Title,
+                    Math.Max(0m, booking.DiscountAmount - tierDiscount), booking.FinalAmount,
+                    voucher.Promotion.EndDate, IsApplied: true));
+                continue;
+            }
+
+            var promotion = voucher.Promotion;
+            if (voucher.IsUsed || !promotion.IsActive || promotion.StartDate > now || promotion.EndDate < now ||
+                booking.TotalAmount < promotion.MinOrderAmount ||
+                (promotion.IsOffPeakOnly && !isOffPeak) ||
+                !await HasUsageAvailableAsync(promotion, userId))
+                continue;
+
+            var discount = CalculateDiscount(promotion, booking.TotalAmount, isOffPeak).DiscountAmount;
+            discount = Math.Min(discount, Math.Max(0m, booking.TotalAmount - tierDiscount));
+            result.Add(new(voucher.Id, promotion.PromoCode, promotion.Title, discount,
+                booking.TotalAmount - tierDiscount - discount, promotion.EndDate));
+        }
+
+        return result.OrderByDescending(voucher => voucher.DiscountAmount)
+            .ThenBy(voucher => voucher.ExpiresAt)
+            .ToArray();
+    }
+
+    public async Task<PromotionDiscountResponse?> ApplyBestVoucherAsync(int bookingId, int userId)
+    {
+        var bestVoucher = (await GetEligibleBookingVouchersAsync(bookingId, userId))
+            .FirstOrDefault(voucher => !voucher.IsApplied);
+        if (bestVoucher is null)
+            return null;
+
+        return await RedeemAsync(new RedeemVoucherRequest(bestVoucher.UserVoucherId, bookingId), userId);
+    }
+
+    public async Task<IReadOnlyList<EligibleVoucherResponse>> GetEligibleVouchersForAmountAsync(
+        decimal orderAmount, int userId, bool isOffPeak = false)
+    {
+        if (orderAmount <= 0)
+            throw new ValidationException(["Giá trị đơn hàng phải lớn hơn 0."]);
+
+        var now = DateTime.UtcNow;
+        var result = new List<EligibleVoucherResponse>();
+        foreach (var voucher in await uow.Promotions.GetUserVouchersAsync(userId))
+        {
+            var promotion = voucher.Promotion;
+            if (voucher.IsUsed || !promotion.IsActive || promotion.StartDate > now || promotion.EndDate < now ||
+                orderAmount < promotion.MinOrderAmount ||
+                (promotion.IsOffPeakOnly && !isOffPeak) ||
+                !await HasUsageAvailableAsync(promotion, userId))
+                continue;
+
+            var discount = CalculateDiscount(promotion, orderAmount, isOffPeak).DiscountAmount;
+            result.Add(new(voucher.Id, promotion.PromoCode, promotion.Title, discount,
+                orderAmount - discount, promotion.EndDate));
+        }
+
+        return result.OrderByDescending(voucher => voucher.DiscountAmount)
+            .ThenBy(voucher => voucher.ExpiresAt)
+            .ToArray();
+    }
+
+    public async Task<PromotionDiscountResponse?> ApplyBestVoucherToAmountAsync(
+        decimal orderAmount, int userId, int? userVoucherId = null, bool isOffPeak = false)
+    {
+        var eligible = await GetEligibleVouchersForAmountAsync(orderAmount, userId, isOffPeak);
+        var selected = userVoucherId is int selectedId
+            ? eligible.FirstOrDefault(voucher => voucher.UserVoucherId == selectedId)
+                ?? throw new ValidationException(["Voucher đã chọn không hợp lệ hoặc không áp dụng được cho đơn này."])
+            : eligible.FirstOrDefault();
+        if (selected is null)
+            return null;
+
+        var voucher = await uow.Promotions.GetUserVoucherAsync(selected.UserVoucherId, userId)
+            ?? throw new NotFoundException("Voucher", selected.UserVoucherId);
+        if (voucher.IsUsed)
+            throw new ConflictException("Voucher này vừa được sử dụng ở một đơn khác.");
+        EnsurePromotionIsActive(voucher.Promotion, DateTime.UtcNow);
+        await EnsureUsageAvailableAsync(voucher.Promotion, userId);
+        voucher.IsUsed = true;
+        voucher.UsedAt = DateTime.UtcNow;
+        await uow.SaveChangesAsync();
+
+        return new(voucher.Promotion.PromoCode, selected.DiscountAmount, selected.FinalAmount,
+            TotalAmount: orderAmount, UserVoucherId: voucher.Id);
+    }
+
     public async Task<UserVoucherResponse> ClaimAsync(int promotionId, int userId)
     {
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -167,10 +266,10 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
         {
             var voucher = await uow.Promotions.GetUserVoucherAsync(request.UserVoucherId, userId)
                 ?? throw new NotFoundException("Voucher", request.UserVoucherId);
-            if (voucher.IsUsed)
+            var booking = await LoadBookingForVoucherAsync(request.BookingId, userId);
+            if (voucher.IsUsed && booking.UserVoucherId != voucher.Id)
                 throw new ConflictException("Voucher này đã được sử dụng.");
 
-            var booking = await LoadBookingForVoucherAsync(request.BookingId, userId);
             var result = await ApplyToBookingAsync(booking, voucher, voucher.Promotion, userId);
             await uow.CommitTransactionAsync();
             return result;
@@ -193,6 +292,8 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
             var now = DateTime.UtcNow;
             var promotion = await FindUsableCodeAsync(request.PromoCode, userId, now);
             var booking = await LoadBookingForVoucherAsync(request.BookingId, userId);
+            if (booking.UserVoucher?.Promotion.PromoCode == promotion.PromoCode)
+                throw new ConflictException("Đơn đặt sân đang áp dụng mã giảm giá này rồi.");
 
             // Ưu tiên dùng voucher chưa dùng sẵn có trong ví; nếu không có thì tạo voucher từ mã nhập tay.
             var voucher = await uow.Promotions.GetUnusedVoucherAsync(promotion.Id, userId);
@@ -226,14 +327,26 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
     private async Task<PromotionDiscountResponse> ApplyToBookingAsync(
         Booking booking, UserVoucher voucher, Promotion promotion, int userId)
     {
+        if (booking.UserVoucherId == voucher.Id)
+        {
+            var currentTierDiscount = GetTierDiscount(booking);
+            return new(promotion.PromoCode,
+                Math.Max(0m, booking.DiscountAmount - currentTierDiscount),
+                booking.FinalAmount, currentTierDiscount, booking.TotalAmount, voucher.Id);
+        }
+
         var now = DateTime.UtcNow;
         EnsurePromotionIsActive(promotion, now);
         await EnsureUsageAvailableAsync(promotion, userId);
 
-        var tierDiscount = booking.DiscountAmount;
+        var tierDiscount = GetTierDiscount(booking);
+        if (booking.UserVoucherId is not null)
+            await uow.Promotions.ReleaseVoucherForBookingAsync(booking);
+
         var voucherDiscount = CalculateDiscount(promotion, booking.TotalAmount, IsOffPeak(booking)).DiscountAmount;
         voucherDiscount = Math.Min(voucherDiscount, Math.Max(0m, booking.TotalAmount - tierDiscount));
 
+        booking.TierDiscountAmount = tierDiscount;
         booking.DiscountAmount = tierDiscount + voucherDiscount;
         booking.FinalAmount = booking.TotalAmount - booking.DiscountAmount;
         booking.UserVoucher = voucher;
@@ -246,7 +359,8 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
             voucherDiscount,
             booking.FinalAmount,
             tierDiscount,
-            booking.TotalAmount);
+            booking.TotalAmount,
+            voucher.Id);
     }
 
     private async Task<Booking> LoadBookingForVoucherAsync(int bookingId, int userId)
@@ -259,15 +373,21 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
             throw new ConflictException("Mã giảm giá chỉ áp dụng cho đơn đang giữ chỗ chờ thanh toán.");
         if (booking.HoldExpiresAt is null || booking.HoldExpiresAt <= DateTime.UtcNow)
             throw new DomainException("Khung giờ giữ chỗ đã hết hạn.");
-        if (booking.UserVoucherId is not null)
-            throw new ConflictException("Đơn đặt sân đã được áp dụng mã giảm giá.");
-
         // Số tiền đã gửi sang cổng thanh toán thì không được đổi nữa.
         var latestPayment = await uow.Payments.GetLatestPaymentForBookingAsync(bookingId);
         if (latestPayment?.Status is PaymentStatus.Pending or PaymentStatus.Confirmed)
             throw new ConflictException("Đơn đã tạo giao dịch thanh toán, không thể áp dụng thêm mã giảm giá.");
 
         return booking;
+    }
+
+    private static decimal GetTierDiscount(Booking booking)
+    {
+        if (booking.TierDiscountAmount is decimal storedTierDiscount)
+            return storedTierDiscount;
+        if (booking.UserVoucherId is null)
+            return booking.DiscountAmount;
+        throw new ConflictException("Voucher trên đơn này chưa hỗ trợ đổi; vui lòng tạo đơn mới.");
     }
 
     private async Task<Promotion> FindUsableCodeAsync(string? promoCode, int userId, DateTime now)
@@ -318,6 +438,14 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
         if (promotion.UsageLimitTotal is int limit &&
             await uow.Promotions.CountUsedAsync(promotion.Id) >= limit)
             throw new ConflictException("Chương trình đã hết lượt sử dụng.");
+    }
+
+    private async Task<bool> HasUsageAvailableAsync(Promotion promotion, int userId)
+    {
+        if (await uow.Promotions.CountUsedByUserAsync(promotion.Id, userId) >= promotion.UsageLimitPerUser)
+            return false;
+        return promotion.UsageLimitTotal is not int limit ||
+               await uow.Promotions.CountUsedAsync(promotion.Id) < limit;
     }
 
     private static string NormalizeCode(string? code) => (code ?? string.Empty).Trim().ToUpperInvariant();

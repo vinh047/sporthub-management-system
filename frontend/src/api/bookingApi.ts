@@ -99,20 +99,6 @@ export interface VnPayPaymentLink {
   expiresAt: string;
 }
 
-export interface VietQrPayment {
-  bookingId: number;
-  bookingCode: string;
-  totalAmount: number;
-  discountAmount: number;
-  amount: number;
-  bankId: string;
-  accountNo: string;
-  accountName: string;
-  transferContent: string;
-  qrImageUrl: string;
-  holdExpiresAt: string | null;
-}
-
 export const bookingCatalog = {
   facilities: [
     { id: 1, name: 'SportHub Quận 7' },
@@ -178,18 +164,6 @@ export const bookingApi = {
 
   createVnPayPayment: async (bookingId: number) => {
     const response = await axiosInstance.post<ApiResponse<VnPayPaymentLink>>(`/payment/bookings/${bookingId}/vnpay`);
-    return requireData(response.data);
-  },
-
-  /** Tạo mã VietQR động đúng số tiền cuối cùng của đơn */
-  createVietQr: async (bookingId: number) => {
-    const response = await axiosInstance.post<ApiResponse<VietQrPayment>>(`/payment/bookings/${bookingId}/vietqr`);
-    return requireData(response.data);
-  },
-
-  /** Giả lập ngân hàng báo đã nhận chuyển khoản (UC28) */
-  confirmVietQr: async (bookingId: number) => {
-    const response = await axiosInstance.post<ApiResponse<BookingPaymentStatus>>(`/payment/bookings/${bookingId}/vietqr/confirm`);
     return requireData(response.data);
   },
 

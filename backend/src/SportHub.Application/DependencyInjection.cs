@@ -24,7 +24,6 @@ public static class DependencyInjection
         services.AddScoped<ITournamentBracketService, TournamentBracketService>();
         services.AddScoped<IReputationService, ReputationService>();
         services.AddScoped<IBookingNoShowService, BookingNoShowService>();
-        services.AddScoped<IVietQrPaymentService, VietQrPaymentService>();
         services.AddScoped<ILoyaltyService, LoyaltyService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ISystemSettingService, SystemSettingService>();
@@ -35,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IStaffPermissionService, StaffPermissionService>();
         services.AddScoped<ISocialSessionService, SocialSessionService>();
         services.AddScoped<ISocialTicketService, SocialTicketService>();
+        services.AddScoped<ISocialVnPayPaymentService, SocialVnPayPaymentService>();
 
         return services;
     }

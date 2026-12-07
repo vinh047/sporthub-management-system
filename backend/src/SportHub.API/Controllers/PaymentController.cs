@@ -12,16 +12,28 @@ namespace SportHub.API.Controllers;
 public class PaymentController(
     IPaymentService paymentService,
     ITournamentPaymentService tournamentPaymentService,
-    IVietQrPaymentService vietQrPaymentService,
+    ISocialVnPayPaymentService socialVnPayPaymentService,
     IConfiguration configuration) : ApiControllerBase
 {
+    [HttpPost("social-tickets/{ticketId:int}/vnpay")]
+    [Authorize(Roles = "PLAYER")]
+    public async Task<ActionResult<BaseResponse<SocialVnPayPaymentLinkResponse>>> CreateSocialTicketPayment(
+        int ticketId, CancellationToken cancellationToken)
+    {
+        var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        var result = await socialVnPayPaymentService.CreatePaymentAsync(
+            ticketId, RequiredUserId, clientIp, cancellationToken);
+        return Ok(BaseResponse<SocialVnPayPaymentLinkResponse>.Ok(result, "Đã tạo liên kết thanh toán VNPay."));
+    }
+
     [HttpPost("tournaments/{tournamentId:int}/teams/{teamId:int}/vnpay")]
     [Authorize]
     public async Task<ActionResult<BaseResponse<TournamentVnPayPaymentLinkResponse>>> CreateTournamentPayment(
-        int tournamentId, int teamId, CancellationToken cancellationToken)
+        int tournamentId, int teamId, CancellationToken cancellationToken,
+        [FromQuery] int? userVoucherId)
     {
         var result = await tournamentPaymentService.CreateVnPayPaymentAsync(tournamentId, teamId, RequiredUserId,
-            HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1", cancellationToken);
+            HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1", cancellationToken, userVoucherId);
         return Ok(BaseResponse<TournamentVnPayPaymentLinkResponse>.Ok(result));
     }
 
@@ -62,26 +74,6 @@ public class PaymentController(
         return Ok(BaseResponse<BookingPaymentStatusResponse>.Ok(result));
     }
 
-    /// <summary>Sinh mã VietQR động đúng số tiền cuối cùng của đơn đang giữ chỗ.</summary>
-    [HttpPost("bookings/{bookingId:int}/vietqr")]
-    [Authorize(Roles = "PLAYER")]
-    public async Task<ActionResult<BaseResponse<VietQrPaymentResponse>>> CreateBookingVietQr(
-        int bookingId,
-        CancellationToken cancellationToken)
-        => Ok(BaseResponse<VietQrPaymentResponse>.Ok(
-            await vietQrPaymentService.CreateBookingQrAsync(bookingId, RequiredUserId, cancellationToken),
-            "Quét mã VietQR để thanh toán trước khi hết thời gian giữ chỗ."));
-
-    /// <summary>UC28: "Xác nhận đã chuyển khoản" (giả lập webhook ngân hàng thành công).</summary>
-    [HttpPost("bookings/{bookingId:int}/vietqr/confirm")]
-    [Authorize(Roles = "PLAYER")]
-    public async Task<ActionResult<BaseResponse<BookingPaymentStatusResponse>>> ConfirmBookingVietQr(
-        int bookingId,
-        CancellationToken cancellationToken)
-        => Ok(BaseResponse<BookingPaymentStatusResponse>.Ok(
-            await vietQrPaymentService.ConfirmBookingTransferAsync(bookingId, RequiredUserId, cancellationToken),
-            "Thanh toán thành công. Đơn đặt sân đã được xác nhận."));
-
 [HttpGet("vnpay/ipn")]
 [AllowAnonymous]
 public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
@@ -98,7 +90,9 @@ public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
 
     var result = IsTournamentReference(parameters)
         ? await tournamentPaymentService.ProcessVnPayIpnAsync(parameters, cancellationToken)
-        : await paymentService.ProcessVnPayIpnAsync(parameters, clientIp, cancellationToken);
+        : IsSocialReference(parameters)
+            ? await socialVnPayPaymentService.ProcessIpnAsync(parameters, cancellationToken)
+            : await paymentService.ProcessVnPayIpnAsync(parameters, clientIp, cancellationToken);
 
     HttpContext.RequestServices.GetRequiredService<ILogger<PaymentController>>()
         .LogInformation("VNPay IPN {TxnRef} -> {RspCode}", parameters.GetValueOrDefault("vnp_TxnRef"), result.RspCode);
@@ -126,6 +120,17 @@ public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
                 ["teamId"] = tournamentResult.TeamId?.ToString()
             }));
         }
+        if (IsSocialReference(parameters))
+        {
+            var socialResult = await socialVnPayPaymentService.ValidateReturnAsync(parameters, cancellationToken);
+            var socialUrl = configuration["VNPay:SocialFrontendReturnUrl"]
+                ?? "http://localhost:5173/player/social-tickets";
+            return Redirect(QueryHelpers.AddQueryString(socialUrl, new Dictionary<string, string?>
+            {
+                ["paymentResult"] = !socialResult.IsValid ? "invalid" : socialResult.PaymentReportedSuccessful ? "processing" : "failed",
+                ["ticketId"] = socialResult.TicketId?.ToString()
+            }));
+        }
         var result = await paymentService.ValidateVnPayReturnAsync(parameters, cancellationToken);
         var frontendUrl = configuration["VNPay:FrontendReturnUrl"]
             ?? "http://localhost:5173/player/my-bookings";
@@ -144,4 +149,8 @@ public async Task<ActionResult<VnPayIpnResponse>> HandleVnPayIpn(
     }
     private static bool IsTournamentReference(IReadOnlyDictionary<string, string> parameters)
         => parameters.TryGetValue("vnp_TxnRef", out var reference) && reference.StartsWith("TN", StringComparison.Ordinal);
+
+    private static bool IsSocialReference(IReadOnlyDictionary<string, string> parameters)
+        => parameters.TryGetValue("vnp_TxnRef", out var reference) &&
+            reference.StartsWith("SC", StringComparison.Ordinal);
 }

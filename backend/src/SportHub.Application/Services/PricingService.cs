@@ -78,6 +78,12 @@ public class PricingService(IUnitOfWork uow) : IPricingService
                     .ToList()));
     }
 
+    public async Task<IReadOnlyList<TimeSlotResponse>> GetTimeSlotsAsync()
+        => (await uow.Facilities.GetTimeSlotsAsync())
+            .OrderBy(slot => slot.StartTime)
+            .Select(slot => new TimeSlotResponse(slot.Id, slot.StartTime, slot.EndTime))
+            .ToList();
+
     public async Task UpsertPricePolicyAsync(UpsertPricePolicyRequest request)
     {
         if (request.FacilityId <= 0 || request.SportId <= 0)

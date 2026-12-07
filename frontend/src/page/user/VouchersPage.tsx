@@ -194,6 +194,7 @@ export default function VouchersPage() {
                       <Link
                         to="/login"
                         state={{ from: location }}
+                        onClick={() => toast('Vui lòng đăng nhập để nhận voucher.')}
                         className="mt-4 flex items-center justify-center rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50"
                       >
                         Đăng nhập để nhận ưu đãi

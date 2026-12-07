@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.Extensions.Logging;
+using SportHub.Application.DTOs.Promotion;
 using SportHub.Application.DTOs.Social;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
@@ -16,7 +17,8 @@ public class SocialTicketService(
     ISocialTicketRepository tickets,
     INotificationService? notificationService = null,
     ILogger<SocialTicketService>? logger = null,
-    IReputationService? reputation = null) : ISocialTicketService
+    IReputationService? reputation = null,
+    IPromotionService? promotions = null) : ISocialTicketService
 {
     private const int MinReputationToBuy = 60;
     private const int RefundVoucherValidDays = 90;
@@ -34,15 +36,12 @@ public class SocialTicketService(
             var user = await uow.Users.GetWithProfileAsync(userId);
             if (user is null || !user.IsActive || user.UserRole?.Role.RoleCode != "PLAYER" || user.PlayerProfile is null)
                 throw new ForbiddenException("Chỉ người chơi có hồ sơ hoạt động được mua vé.");
-            var profile = user.PlayerProfile;
+            if (user.PlayerProfile.ReputationScore < MinReputationToBuy)
+                throw new ForbiddenException($"Điểm uy tín phải từ {MinReputationToBuy} trở lên để mua vé Social (hiện tại: {user.PlayerProfile.ReputationScore}).");
             var s = await uow.SocialSessions.GetDetailAsync(sessionId) ?? throw new NotFoundException("Buổi Social", sessionId);
             var now = DateTime.UtcNow;
             if (s.Status != "Published" || SocialTicketPolicy.StartsUtc(s) <= now)
                 throw new ConflictException("Buổi Social không còn mở đăng ký.");
-            if (profile.ReputationScore < MinReputationToBuy)
-                throw new ForbiddenException($"Điểm uy tín phải từ {MinReputationToBuy} trở lên để mua vé Social (hiện tại: {profile.ReputationScore}).");
-            if (profile.NumericSkillRating < s.MinSkill || profile.NumericSkillRating > s.MaxSkill)
-                throw new ValidationException([$"Trình độ {profile.NumericSkillRating:0.00} không tương thích với dải {s.MinSkill:0.00} - {s.MaxSkill:0.00} của buổi Social."]);
             // Clean up expired unpaid holds before reserving. Never discard a confirmed payment.
             foreach (var expired in s.Participants.Where(p => p.Status == "PendingPayment" && !SocialTicketPolicy.IsLiveHold(p, now)))
             {
@@ -51,6 +50,7 @@ public class SocialTicketService(
                     throw new ConflictException("Có giao dịch cần đối soát với hệ thống thanh toán.");
                 if (pmt?.Status == PaymentStatus.Pending) pmt.Status = PaymentStatus.Failed;
                 expired.Status = "Cancelled";
+                await uow.Promotions.ReleaseVoucherForSocialParticipantAsync(expired);
             }
             if (s.Participants.Any(p => p.UserId == userId && SocialTicketPolicy.OccupiesSlot(p, now)))
                 throw new ConflictException("Bạn đã có vé hoặc đang giữ slot cho buổi này.");
@@ -59,26 +59,49 @@ public class SocialTicketService(
             if (await tickets.HasScheduleConflictAsync(userId, s.PlayDate, s.StartTime, s.EndTime, s.Id, now))
                 throw new ConflictException("Bạn đã có lịch đặt sân hoặc vé Social khác trùng khung giờ này.");
             if (s.FeePerSlot < 0) throw new ConflictException("Giá vé không hợp lệ.");
-            PaymentMethod? method = null;
+            PaymentMethod? selectedMethod = null;
+            if (input.PaymentMethodId is int paymentMethodId)
+            {
+                selectedMethod = await tickets.GetPaymentMethodAsync(paymentMethodId);
+                if (selectedMethod?.MethodCode != "VNPAY")
+                    throw new ValidationException(["Chỉ hỗ trợ thanh toán qua VNPay sandbox."]);
+            }
+
+            PromotionDiscountResponse? discount = null;
             if (s.FeePerSlot > 0)
+            {
+                if (promotions is null && input.UserVoucherId is not null)
+                    throw new ConflictException("Chức năng voucher hiện không khả dụng.");
+                if (promotions is not null)
+                    discount = await promotions.ApplyBestVoucherToAmountAsync(
+                        s.FeePerSlot, userId, input.UserVoucherId);
+            }
+
+            var payableAmount = discount?.FinalAmount ?? s.FeePerSlot;
+            PaymentMethod? method = null;
+            if (payableAmount > 0)
             {
                 if (SocialTicketPolicy.StartsUtc(s) - now < SocialTicketPolicy.HoldDuration)
                     throw new ConflictException("Không đủ thời gian giữ slot trước giờ chơi.");
-                if (input.PaymentMethodId is not int methodId || methodId <= 0)
+                if (selectedMethod is null)
                     throw new ValidationException(["Vui lòng chọn phương thức thanh toán."]);
-                method = await tickets.GetPaymentMethodAsync(methodId);
-                if (method is null || method.MethodCode is not ("MOCK_ONLINE" or "QR_TRANSFER"))
-                    throw new ValidationException(["Phương thức thanh toán online chưa khả dụng."]);
+                method = selectedMethod;
             }
             var ticket = new SocialParticipant { SessionId = sessionId, UserId = userId,
-                RegisteredAt = now, PaidAmount = 0, Status = method is null ? "Confirmed" : "PendingPayment" };
+                RegisteredAt = now,
+                PaidAmount = 0,
+                DiscountAmount = discount?.DiscountAmount ?? 0,
+                UserVoucherId = discount?.UserVoucherId,
+                Status = method is null ? "Confirmed" : "PendingPayment" };
+            if (ticket.UserVoucherId is int voucherId)
+                ticket.UserVoucher = await uow.Promotions.GetUserVoucherAsync(voucherId, userId);
             await tickets.AddTicketAsync(ticket);
             await uow.SaveChangesAsync();
             PaymentTransaction? payment = null;
             if (method is not null)
             {
                 payment = new PaymentTransaction { SocialParticipantId = ticket.Id, PaymentMethodId = method.Id,
-                    PaymentMethod = method, Amount = s.FeePerSlot, Status = PaymentStatus.Pending,
+                    PaymentMethod = method, Amount = payableAmount, Status = PaymentStatus.Pending,
                     ReferenceCode = $"SOC{ticket.Id:D6}" };
                 await tickets.AddPaymentAsync(payment);
                 await uow.SaveChangesAsync();
@@ -122,6 +145,7 @@ public class SocialTicketService(
             {
                 if (p?.Status == PaymentStatus.Pending) p.Status = PaymentStatus.Failed;
                 t.Status = "Cancelled";
+                await uow.Promotions.ReleaseVoucherForSocialParticipantAsync(t);
             }
             else if (quote.IsLateCancellation)
             {
@@ -149,24 +173,6 @@ public class SocialTicketService(
             return Map(t, t.Session, p, now) with { RefundVoucherCode = voucherCode };
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
-    }
-
-    /// <summary>
-    /// UC28 (giả lập VietQR): người chơi bấm "Xác nhận đã chuyển khoản" cho vé của chính mình.
-    /// Chỉ áp dụng cho phương thức giả lập MOCK_ONLINE / QR_TRANSFER, kiểm tra hạn giữ slot 10 phút.
-    /// </summary>
-    public async Task<SocialTicketDto> SimulatePaymentAsync(int ticketId, int userId)
-    {
-        var t = await OwnAsync(ticketId, userId);
-        var p = await tickets.GetPaymentAsync(t.Id)
-            ?? throw new ConflictException("Vé này không có giao dịch cần thanh toán.");
-        if (p.PaymentMethod.MethodCode is not ("MOCK_ONLINE" or "QR_TRANSFER"))
-            throw new ConflictException("Phương thức thanh toán của vé không hỗ trợ xác nhận giả lập.");
-        if (p.Status == PaymentStatus.Pending && !SocialTicketPolicy.IsLiveHold(t, DateTime.UtcNow))
-            throw new DomainException("Khung giờ giữ chỗ đã hết hạn.");
-        await ConfirmPaidAsync(p.Id, p.Amount, p.ReferenceCode ?? $"SOC{t.Id:D6}");
-        var refreshed = await OwnAsync(ticketId, userId);
-        return Map(refreshed, refreshed.Session, await tickets.GetPaymentAsync(t.Id), DateTime.UtcNow);
     }
 
     // Integration entry point after trusted payment verification.
@@ -272,7 +278,10 @@ public class SocialTicketService(
     private static SocialTicketDto Map(SocialParticipant t, SocialSession s, PaymentTransaction? p, DateTime now) => new(
         t.Id, t.SessionId, s.Title,
         t.Status == "PendingPayment" && !SocialTicketPolicy.IsLiveHold(t, now) ? "Expired" : t.Status,
-        t.PaidAmount, p?.Amount ?? t.PaidAmount, t.RegisteredAt,
+        t.PaidAmount, s.FeePerSlot, t.RegisteredAt,
         t.Status == "PendingPayment" ? SocialTicketPolicy.ExpiresUtc(t) : null,
-        p?.Id, p?.Status.ToString(), SocialTicketPolicy.TicketCode(t.Id));
+        p?.Id, p?.Status.ToString(), SocialTicketPolicy.TicketCode(t.Id),
+        PaymentMethodCode: p?.PaymentMethod.MethodCode, PaymentUrl: p?.PaymentUrl,
+        DiscountAmount: t.DiscountAmount, PromoCode: t.UserVoucher?.Promotion.PromoCode,
+        AmountDue: p?.Amount ?? 0m);
 }

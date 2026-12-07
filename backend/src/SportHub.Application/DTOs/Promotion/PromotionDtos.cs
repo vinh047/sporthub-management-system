@@ -41,4 +41,18 @@ public record PromotionDiscountResponse(
     decimal DiscountAmount,
     decimal FinalAmount,
     decimal TierDiscountAmount = 0,
-    decimal TotalAmount = 0);
+    decimal TotalAmount = 0,
+    int? UserVoucherId = null);
+
+public record EligibleVoucherResponse(
+    int UserVoucherId,
+    string PromoCode,
+    string Title,
+    decimal DiscountAmount,
+    decimal FinalAmount,
+    DateTime ExpiresAt,
+    bool IsApplied = false);
+
+public record ApplyBestVoucherRequest(int BookingId);
+
+public record EligibleAmountVouchersRequest(decimal OrderAmount, bool IsOffPeak = false);

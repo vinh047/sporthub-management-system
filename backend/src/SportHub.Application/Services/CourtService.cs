@@ -58,8 +58,7 @@ public class CourtService(
                 request.FacilityId,
                 request.SportId,
                 request.CourtName ?? string.Empty,
-                1,
-                request.CourtType),
+                1),
             createdByUserId);
 
         return created.Single();
@@ -81,9 +80,6 @@ public class CourtService(
             errors.Add("Tên sân (hoặc tiền tố tên sân) không được để trống.");
         else if (prefix.Length > MaxCourtNameLength - 3)
             errors.Add($"Tên sân tối đa {MaxCourtNameLength - 3} ký tự.");
-        if (!Enum.TryParse<CourtType>(request.CourtType?.Trim(), true, out var courtType) ||
-            !Enum.IsDefined(courtType))
-            errors.Add("Loại sân chỉ được là Indoor (trong nhà) hoặc Outdoor (ngoài trời).");
         if (errors.Count > 0)
             throw new ValidationException(errors);
 
@@ -116,8 +112,7 @@ public class CourtService(
         {
             FacilityId = facility.Id,
             SportId = sport.Id,
-            CourtName = name,
-            CourtType = courtType
+            CourtName = name
         }).ToList();
 
         foreach (var court in courts)
@@ -131,7 +126,6 @@ public class CourtService(
             c.SportId,
             sport.SportName,
             c.CourtName,
-            c.CourtType.ToString(),
             c.IsActive));
     }
 

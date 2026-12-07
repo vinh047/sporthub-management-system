@@ -41,7 +41,7 @@ export default function SocialSessionsPage() {
     <section className="rounded-3xl bg-gradient-to-br from-red-700 via-red-800 to-[#3d0b0b] p-5 sm:p-10 text-white shadow-lg">
       <p className="mb-2 text-sm font-semibold uppercase text-red-100">SportHub · Social</p>
       <h1 className="text-2xl font-extrabold sm:text-4xl">Tìm buổi chơi cộng đồng</h1>
-      <p className="mt-3 max-w-2xl text-red-100">Kết nối người chơi cùng môn thể thao và trình độ. Khám phá lịch chơi, giá vé và số slot còn trống.</p>
+      <p className="mt-3 max-w-2xl text-red-100">Kết nối người chơi cùng môn thể thao, khám phá lịch chơi, giá vé và số slot còn trống. Trình độ chỉ mang tính tham khảo, không giới hạn đăng ký.</p>
     </section>
     {catalogError && <ErrorPanel message={`Không tải được danh mục: ${catalogError}`} retry={() => setVersion(v => v + 1)} />}
     <form noValidate className="grid gap-4 rounded-2xl border border-gray-100 bg-white p-4 sm:p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-3" onSubmit={e => {

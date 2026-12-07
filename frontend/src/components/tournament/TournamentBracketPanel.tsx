@@ -92,9 +92,26 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
     </Dialog>
     <Dialog open={selected !== null} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }} title={`Nhập điểm set ${(selected?.match.sets.length ?? 0) + 1}`}>
       <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void run(false); }}>
-        <p className="text-sm text-muted">Nhập kết quả set đã kết thúc theo luật môn thi đấu. Kết quả đã xác nhận sẽ được khóa.</p>
-        <Input label={selected?.match.team1Name ?? 'Đội 1'} inputMode="numeric" type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} />
-        <Input label={selected?.match.team2Name ?? 'Đội 2'} inputMode="numeric" type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} />
+        <p className="text-sm text-muted">
+          Nhập điểm của set vừa kết thúc. Mỗi set không được hòa; điểm đã lưu sẽ khóa và cập nhật nhánh trực tiếp.
+          Khi một đội thắng đủ 2 set, trận được chốt và đội thắng tự đi tiếp.
+        </p>
+        {selected && selected.match.sets.length > 0 && (
+          <div className="rounded-control border border-border bg-surface p-3 text-sm">
+            <p className="mb-2 font-semibold text-foreground">Tỉ số các set đã xác nhận</p>
+            <ol className="space-y-1 text-muted">
+              {selected.match.sets.map((set) => (
+                <li key={set.setNumber} className="flex justify-between gap-3">
+                  <span>Set {set.setNumber}</span>
+                  <span className="font-mono font-semibold text-foreground">{set.team1Points} – {set.team2Points}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {selected && <p className="text-xs text-muted">Trận {selected.match.matchOrder}: {selected.match.team1Name ?? 'Đội 1'} gặp {selected.match.team2Name ?? 'Đội 2'}.</p>}
+        <Input label={`${selected?.match.team1Name ?? 'Đội 1'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={first} onChange={(e) => setFirst(e.target.value)} disabled={saving} placeholder="Ví dụ: 11" />
+        <Input label={`${selected?.match.team2Name ?? 'Đội 2'} · điểm set ${(selected?.match.sets.length ?? 0) + 1}`} inputMode="numeric" type="number" min={0} max={999} step={1} required value={second} onChange={(e) => setSecond(e.target.value)} disabled={saving} placeholder="Ví dụ: 8" />
         {selected && bracket && selected.version !== bracket.version && <p role="alert" className="text-warning">Nhánh vừa được cập nhật. Đóng hộp nhập và mở lại trận để lấy dữ liệu mới nhất.</p>}
         {actionError && <p role="alert" className="text-error">{actionError}</p>}
         <Button type="submit" loading={saving} disabled={selected?.version !== bracket?.version}>Xác nhận điểm set</Button>

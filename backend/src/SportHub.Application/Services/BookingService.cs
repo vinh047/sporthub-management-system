@@ -76,6 +76,7 @@ public class BookingService(
             GuestPhone = userId is null ? request.GuestPhone?.Trim() : null,
             TotalAmount = totalPrice,
             DiscountAmount = tierDiscount,
+            TierDiscountAmount = tierDiscount,
             FinalAmount = totalPrice - tierDiscount,
             BookingStatus = BookingStatus.Held,
             HoldExpiresAt = DateTime.UtcNow.AddMinutes(holdDurationMinutes),
@@ -336,7 +337,7 @@ public class BookingService(
             p.Id,
             p.TransactionType == PaymentTransactionType.Refund
                 ? "Hoàn tiền"
-                : p.PaymentMethod?.MethodName ?? "VietQR",
+                : p.PaymentMethod?.MethodName ?? "VNPay",
             p.Amount,
             p.Status.ToString(),
             p.ProcessedAt ?? p.CreatedAt

@@ -22,7 +22,7 @@ using SportHub.Infrastructure.Persistence.Repositories;
 
 namespace SportHub.Tests;
 
-/// <summary>Quy tắc đặt sân – thanh toán – ưu đãi – No-Show – bảo trì (UC06, UC10, UC12, UC13, UC22, UC23, UC28).</summary>
+/// <summary>Quy tắc đặt sân – thanh toán – ưu đãi – No-Show – bảo trì (UC06, UC10, UC12, UC13, UC22, UC23).</summary>
 public sealed class BookingPaymentRulesTests
 {
     private const int PlayerId = 5;
@@ -104,44 +104,67 @@ public sealed class BookingPaymentRulesTests
     }
 
     [Fact]
-    public async Task Confirm_transfer_after_hold_expired_returns_hold_expired_error()
+    public async Task Checkout_auto_applies_best_voucher_and_allows_switching_without_losing_tier_discount()
     {
-        var options = await CreateDatabaseAsync();
-        var bookingId = await AddHeldBookingAsync(options, 100_000m, 0m, holdExpiresAt: DateTime.UtcNow.AddMinutes(-1));
+        var options = await CreateDatabaseAsync(tier: "Silver");
+        var bookingId = await AddHeldBookingAsync(options, total: 100_000m, tierDiscount: 3_000m);
         using var context = new SportHubDbContext(options);
-        var uow = new UnitOfWork(context);
-        var service = new VietQrPaymentService(uow, new FakeQrGenerator(), new NullNotifier(), new LoyaltyService(uow));
+        context.UserVouchers.AddRange(
+            new UserVoucher { Id = 101, UserId = PlayerId, PromotionId = 1 },
+            new UserVoucher { Id = 102, UserId = PlayerId, PromotionId = 2 });
+        await context.SaveChangesAsync();
 
-        var exception = await Assert.ThrowsAsync<DomainException>(() =>
-            service.ConfirmBookingTransferAsync(bookingId, PlayerId));
-        Assert.Equal(VietQrPaymentService.HoldExpiredMessage, exception.Message);
+        var service = new PromotionService(new UnitOfWork(context));
+        var best = await service.ApplyBestVoucherAsync(bookingId, PlayerId);
+
+        Assert.NotNull(best);
+        Assert.Equal("OFFPEAK", best.PromoCode);
+        Assert.Equal(30_000m, best.DiscountAmount);
+        Assert.Equal(67_000m, best.FinalAmount);
+        Assert.Equal(102, best.UserVoucherId);
+
+        var changed = await service.RedeemAsync(new RedeemVoucherRequest(101, bookingId), PlayerId);
+
+        Assert.Equal("FLAT20K", changed.PromoCode);
+        Assert.Equal(20_000m, changed.DiscountAmount);
+        Assert.Equal(3_000m, changed.TierDiscountAmount);
+        Assert.Equal(77_000m, changed.FinalAmount);
+        Assert.Equal(101, changed.UserVoucherId);
+        Assert.True((await context.UserVouchers.SingleAsync(voucher => voucher.Id == 101)).IsUsed);
+        Assert.False((await context.UserVouchers.SingleAsync(voucher => voucher.Id == 102)).IsUsed);
     }
 
     [Fact]
-    public async Task Confirm_transfer_confirms_booking_awards_points_and_is_idempotent()
+    public async Task Amount_based_voucher_selection_returns_best_savings_and_honors_customer_choice()
     {
         var options = await CreateDatabaseAsync();
-        var bookingId = await AddHeldBookingAsync(options, 250_000m, 0m);
         using var context = new SportHubDbContext(options);
-        var uow = new UnitOfWork(context);
-        var service = new VietQrPaymentService(uow, new FakeQrGenerator(), new NullNotifier(), new LoyaltyService(uow));
+        context.UserVouchers.AddRange(
+            new UserVoucher { Id = 201, UserId = PlayerId, PromotionId = 1 },
+            new UserVoucher { Id = 202, UserId = PlayerId, PromotionId = 2 });
+        await context.SaveChangesAsync();
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => service.ConfirmBookingTransferAsync(bookingId, 999));
-        var first = await service.ConfirmBookingTransferAsync(bookingId, PlayerId);
-        var second = await service.ConfirmBookingTransferAsync(bookingId, PlayerId);
+        var service = new PromotionService(new UnitOfWork(context));
+        var eligible = await service.GetEligibleVouchersForAmountAsync(100_000m, PlayerId, isOffPeak: true);
 
-        Assert.Equal("Confirmed", first.BookingStatus);
-        Assert.Equal("Confirmed", second.BookingStatus);
-        Assert.Single(await context.PaymentTransactions.Where(p => p.BookingId == bookingId).ToListAsync());
-        var profile = await context.PlayerProfiles.SingleAsync(p => p.UserId == PlayerId);
-        Assert.Equal(25, profile.LoyaltyPoints);
+        Assert.Equal(202, eligible[0].UserVoucherId);
+        Assert.Equal(30_000m, eligible[0].DiscountAmount);
+        var selected = await service.ApplyBestVoucherToAmountAsync(
+            100_000m, PlayerId, userVoucherId: 201, isOffPeak: true);
+
+        Assert.NotNull(selected);
+        Assert.Equal("FLAT20K", selected.PromoCode);
+        Assert.Equal(20_000m, selected.DiscountAmount);
+        Assert.Equal(80_000m, selected.FinalAmount);
+        Assert.True((await context.UserVouchers.SingleAsync(voucher => voucher.Id == 201)).IsUsed);
+        Assert.False((await context.UserVouchers.SingleAsync(voucher => voucher.Id == 202)).IsUsed);
     }
 
     [Fact]
-    public async Task No_show_scan_penalises_20_points_and_locks_account_below_40()
+    public async Task No_show_scan_penalises_5_points_without_unrelated_lockout()
     {
         var options = await CreateDatabaseAsync(reputation: 55);
-        var bookingId = await AddConfirmedBookingStartingAsync(options, VietnamTime.Now.AddMinutes(-45));
+        var bookingId = await AddConfirmedBookingStartingAsync(options, VietnamTime.Now.AddMinutes(-75));
         using var context = new SportHubDbContext(options);
         var service = new BookingNoShowService(new UnitOfWork(context), new NullNotifier());
 
@@ -151,20 +174,109 @@ public sealed class BookingPaymentRulesTests
         var booking = await context.Bookings.SingleAsync(item => item.Id == bookingId);
         var profile = await context.PlayerProfiles.Include(p => p.User).SingleAsync(p => p.UserId == PlayerId);
         Assert.Equal(BookingStatus.NoShow, booking.BookingStatus);
-        Assert.Equal(35, profile.ReputationScore);
-        Assert.False(profile.User.IsActive);
-        Assert.Contains(await context.ReputationHistories.ToListAsync(), h => h.ScoreDelta == -20);
+        Assert.Equal(50, profile.ReputationScore);
+        Assert.True(profile.User.IsActive);
+        Assert.Contains(await context.ReputationHistories.ToListAsync(), h => h.ScoreDelta == -5);
     }
 
     [Fact]
-    public async Task No_show_scan_ignores_booking_within_30_minutes()
+    public async Task No_show_scan_ignores_booking_before_its_final_slot_ends()
     {
         var options = await CreateDatabaseAsync();
-        await AddConfirmedBookingStartingAsync(options, VietnamTime.Now.AddMinutes(-10));
+        var bookingId = await AddConfirmedBookingStartingAsync(options, VietnamTime.Now.AddMinutes(-10));
+        using (var setup = new SportHubDbContext(options))
+        {
+            var booking = await setup.Bookings.Include(item => item.Details).SingleAsync(item => item.Id == bookingId);
+            var finalSlot = new TimeSlot
+            {
+                Id = 1001,
+                SlotIndex = 3,
+                StartTime = new TimeOnly(8, 0),
+                EndTime = new TimeOnly(9, 0)
+            };
+            setup.TimeSlots.Add(finalSlot);
+            booking.Details.Add(new BookingDetail
+            {
+                CourtId = 1,
+                PlayDate = VietnamTime.Today.AddDays(1),
+                TimeSlotId = finalSlot.Id,
+                SlotPrice = 100_000m
+            });
+            await setup.SaveChangesAsync();
+        }
+
         using var context = new SportHubDbContext(options);
         var service = new BookingNoShowService(new UnitOfWork(context), new NullNotifier());
 
         Assert.Equal(0, await service.ScanAsync());
+    }
+
+    [Fact]
+    public async Task Reception_cannot_mark_booking_no_show_before_its_final_slot_ends()
+    {
+        var options = await CreateDatabaseAsync();
+        var bookingId = await AddConfirmedBookingStartingAsync(options, VietnamTime.Now.AddDays(1));
+        using var context = new SportHubDbContext(options);
+        var service = new CheckInService(new UnitOfWork(context));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.MarkNoShowAsync(bookingId, new MarkNoShowRequest(), StaffId, isAdmin: false));
+    }
+
+    [Theory]
+    [InlineData(9, 59, false)]
+    [InlineData(10, 0, true)]
+    [InlineData(10, 1, true)]
+    public void No_show_waits_until_the_final_booked_slot_ends(int hour, int minute, bool expected)
+    {
+        var playDate = new DateOnly(2026, 12, 7);
+        var booking = new Booking
+        {
+            BookingStatus = BookingStatus.Confirmed,
+            Details =
+            [
+                new BookingDetail
+                {
+                    PlayDate = playDate,
+                    TimeSlot = new TimeSlot { StartTime = new TimeOnly(8, 0), EndTime = new TimeOnly(9, 0) }
+                },
+                new BookingDetail
+                {
+                    PlayDate = playDate,
+                    TimeSlot = new TimeSlot { StartTime = new TimeOnly(9, 0), EndTime = new TimeOnly(10, 0) }
+                }
+            ]
+        };
+
+        Assert.Equal(
+            expected,
+            BookingNoShowService.IsNoShow(booking, playDate.ToDateTime(new TimeOnly(hour, minute))));
+    }
+
+    [Fact]
+    public void No_show_is_suppressed_when_any_slot_has_been_checked_in()
+    {
+        var playDate = new DateOnly(2026, 12, 7);
+        var booking = new Booking
+        {
+            BookingStatus = BookingStatus.Confirmed,
+            Details =
+            [
+                new BookingDetail
+                {
+                    PlayDate = playDate,
+                    TimeSlot = new TimeSlot { StartTime = new TimeOnly(8, 0), EndTime = new TimeOnly(9, 0) },
+                    CheckInLogs = [new CheckInLog()]
+                },
+                new BookingDetail
+                {
+                    PlayDate = playDate,
+                    TimeSlot = new TimeSlot { StartTime = new TimeOnly(9, 0), EndTime = new TimeOnly(10, 0) }
+                }
+            ]
+        };
+
+        Assert.False(BookingNoShowService.IsNoShow(booking, playDate.ToDateTime(new TimeOnly(10, 0))));
     }
 
     [Fact]
@@ -238,7 +350,7 @@ public sealed class BookingPaymentRulesTests
             new Facility { Id = 1, Name = "SportHub Q7", Address = "123 Nguyễn Thị Thập", Hotline = "0900111222" },
             new Facility { Id = 2, Name = "SportHub Q1", Address = "1 Lê Lợi, Q1", Hotline = "0900111333" });
         db.Sports.Add(new Sport { Id = 1, SportCode = "BADMINTON", SportName = "Cầu lông" });
-        db.Courts.Add(new Court { Id = 1, FacilityId = 1, SportId = 1, CourtName = "CL-01", CourtType = CourtType.Indoor });
+        db.Courts.Add(new Court { Id = 1, FacilityId = 1, SportId = 1, CourtName = "CL-01" });
         db.TimeSlots.AddRange(
             new TimeSlot { Id = 1, SlotIndex = 1, StartTime = new TimeOnly(8, 0), EndTime = new TimeOnly(9, 0) },
             new TimeSlot { Id = 2, SlotIndex = 2, StartTime = new TimeOnly(18, 0), EndTime = new TimeOnly(19, 0), IsDefaultPeak = true });
@@ -365,9 +477,4 @@ public sealed class BookingPaymentRulesTests
             => Task.CompletedTask;
     }
 
-    private sealed class FakeQrGenerator : IVietQrGenerator
-    {
-        public VietQrCode Create(decimal amount, string transferContent)
-            => new("970422", "0000000000", "SPORTHUB", $"https://example.test/qr?amount={amount}");
-    }
 }

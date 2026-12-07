@@ -1,7 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Button } from '../../components/ui';
 import { useTournamentPayment } from '../../hooks/useTournamentPayment';
 import type { TournamentDetailDto, TournamentTeamDto } from '../../api/tournamentApi';
+import { promotionApi } from '../../api/promotionApi';
+import type { EligibleVoucher } from '../../api/promotionApi';
+import { getErrorMessage } from '../../api/errors';
 
 interface Props {
   tournament: TournamentDetailDto;
@@ -11,36 +14,82 @@ interface Props {
 
 export default function TournamentTeamPayment({ tournament, team, onTeamStatusChange }: Props) {
   const { payment, loading, paying, error, loaded, pay, refresh } = useTournamentPayment(tournament.id, team.id);
+  const [vouchers, setVouchers] = useState<EligibleVoucher[]>([]);
+  const [selectedVoucherId, setSelectedVoucherId] = useState<number | null>(team.userVoucherId ?? null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
   useEffect(() => {
     if (payment?.teamStatus && payment.teamStatus !== team.status)
       onTeamStatusChange?.(team.id, payment.teamStatus);
   }, [payment?.teamStatus, team.id, team.status, onTeamStatusChange]);
+  useEffect(() => {
+    if (tournament.entryFee <= 0 || payment?.paymentStatus === 'Pending' || payment?.paymentStatus === 'Confirmed') return;
+    let active = true;
+    promotionApi.getEligibleForAmount(tournament.entryFee)
+      .then((options) => {
+        if (!active) return;
+        setVouchers(options);
+        setSelectedVoucherId(team.userVoucherId ?? options[0]?.userVoucherId ?? null);
+        setVoucherError(null);
+      })
+      .catch((requestError) => {
+        if (active) setVoucherError(getErrorMessage(requestError));
+      });
+    return () => { active = false; };
+  }, [tournament.entryFee, team.userVoucherId, payment?.paymentStatus]);
   const status = payment?.paymentStatus;
   const confirmed = status === 'Confirmed';
   const pending = status === 'Pending';
-  const free = tournament.entryFee === 0 && !payment;
+  const free = (tournament.entryFee === 0 || payment?.paidByVoucher === true) && (!payment || payment.paidByVoucher);
   const eligible = ['OpenReg', 'DrawCompleted', 'InProgress'].includes(tournament.status)
     && team.status !== 'Disqualified';
   const payable = !status || status === 'Pending' || status === 'Failed';
+  const displayedAmount = payment?.amount ?? Math.max(0, tournament.entryFee - (team.discountAmount ?? 0));
 
   return (
     <section aria-label={`Lệ phí đội ${team.teamName}`} className="mt-3 space-y-3 border-t border-border pt-3 text-sm text-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold">Lệ phí: {(payment?.amount ?? tournament.entryFee).toLocaleString('vi-VN')} đ</span>
+        <span className="font-semibold">Lệ phí cần thanh toán: {displayedAmount.toLocaleString('vi-VN')} đ</span>
         <span role="status" aria-live="polite">
           {loading ? 'Đang kiểm tra thanh toán…' : loaded && (
             <Badge variant={confirmed || free ? 'success' : status === 'Failed' ? 'error' : 'warning'}>
-              {confirmed ? 'Đã thanh toán' : free ? 'Miễn phí' : pending ? 'Chờ xác nhận' : status === 'Failed' ? 'Thanh toán thất bại' : status === 'Refunded' ? 'Đã hoàn tiền' : status ? 'Cần kiểm tra giao dịch' : 'Chưa thanh toán'}
+              {payment?.paidByVoucher ? 'Đã thanh toán bằng voucher' : confirmed ? 'Đã thanh toán' : free ? 'Miễn phí' : pending ? 'Chờ xác nhận' : status === 'Failed' ? 'Thanh toán thất bại' : status === 'Refunded' ? 'Đã hoàn tiền' : status ? 'Cần kiểm tra giao dịch' : 'Chưa thanh toán'}
             </Badge>
           )}
         </span>
       </div>
+      {(team.discountAmount ?? 0) > 0 && !payment?.paidByVoucher && (
+        <p className="text-green-700">
+          Đã áp dụng voucher: giảm {(team.discountAmount ?? 0).toLocaleString('vi-VN')} đ
+        </p>
+      )}
       {pending && <p className="text-muted">Hệ thống đang chờ xác nhận thanh toán. Nếu đã trả tiền, hãy kiểm tra trạng thái; nếu chưa, bạn có thể tiếp tục giao dịch còn hạn. Giao dịch hết hạn cần được đối soát.</p>}
       {error && <p role="alert" className="text-error">{error}</p>}
+      {voucherError && <p role="alert" className="text-error">Không thể tải voucher: {voucherError}</p>}
+      {eligible && payable && !pending && tournament.entryFee > 0 && (vouchers.length > 0 || team.userVoucherId) && (
+        <label className="block space-y-1">
+          <span className="font-medium">Voucher lệ phí (mặc định chọn mức giảm tốt nhất)</span>
+          <select
+            className="min-h-10 w-full rounded-control border border-border bg-surface px-3 py-2"
+            value={selectedVoucherId ?? ''}
+            onChange={(event) => setSelectedVoucherId(Number(event.target.value) || null)}
+            disabled={paying}
+          >
+            <option value="">Tự động chọn voucher có lợi nhất</option>
+            {team.userVoucherId && (
+              <option value={team.userVoucherId}>Voucher đang áp dụng — giảm {(team.discountAmount ?? 0).toLocaleString('vi-VN')} đ</option>
+            )}
+            {vouchers.map((voucher) => (
+              <option key={voucher.userVoucherId} value={voucher.userVoucherId}>
+                {voucher.promoCode} — giảm {voucher.discountAmount.toLocaleString('vi-VN')} đ
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {!eligible && !confirmed && !free && <p className="text-muted">Đã đóng thanh toán hoặc đội không còn đủ điều kiện. Vui lòng liên hệ ban tổ chức nếu cần hỗ trợ.</p>}
       <div className="flex flex-wrap gap-2">
         {eligible && !free && payable && (
-          <Button type="button" size="sm" className="min-h-10" loading={paying} disabled={loading || !loaded} onClick={() => void pay()}>
+          <Button type="button" size="sm" className="min-h-10" loading={paying} disabled={loading || !loaded} onClick={() => void pay(selectedVoucherId)}>
             {paying ? 'Đang chuyển đến VNPay…' : pending ? 'Tiếp tục với VNPay' : status === 'Failed' ? 'Thanh toán lại qua VNPay' : 'Thanh toán qua VNPay'}
           </Button>
         )}

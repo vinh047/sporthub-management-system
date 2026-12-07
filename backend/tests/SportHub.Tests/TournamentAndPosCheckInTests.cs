@@ -203,7 +203,6 @@ public sealed class TournamentAndPosCheckInTests
             FacilityId = 1,
             SportId = 1,
             CourtName = "Sân CL-01",
-            CourtType = CourtType.Indoor,
             IsActive = true
         });
 

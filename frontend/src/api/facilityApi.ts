@@ -2,7 +2,7 @@ import { axiosInstance } from './axiosInstance';
 import { requestAction, requestData } from './apiResponse';
 import type { ApiResponse } from './checkHealth';
 import type {
-  Court, CourtAvailability, CourtMaintenance, Facility, FacilityDetail, PricePolicyLookup, SlotAvailability, Sport,
+  Court, CourtAvailability, CourtMaintenance, ConfiguredTimeSlot, Facility, FacilityDetail, PricePolicyLookup, SlotAvailability, Sport,
 } from './facilityModels';
 import type {
   CreateCourtRequest, CreateCourtsRequest, CreateFacilityRequest, LockCourtRequest,
@@ -73,6 +73,8 @@ export const facilityApi = {
     requestData(axiosInstance.get<ApiResponse<PricePolicyLookup>>('/pricing/policies', {
       params: { facilityId, sportId, effectiveFrom },
     })),
+  getConfiguredTimeSlots: () =>
+    requestData(axiosInstance.get<ApiResponse<ConfiguredTimeSlot[]>>('/pricing/time-slots')),
   getAvailability: (facilityId: number, sportId: number, date: string) =>
     requestData(axiosInstance.get<ApiResponse<CourtAvailability[]>>('/court/availability', {
       params: { facilityId, sportId, date },

@@ -1,5 +1,5 @@
 import { Toaster } from 'react-hot-toast';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { ProtectedRoute } from './utils/authGuard';
 import { homePathFor } from './utils/roleHome';
@@ -31,6 +31,7 @@ import AdminLayout from './layouts/AdminLayout';
 import AdminHomePage from './page/admin/AdminHomePage';
 import AuditLogsPage from './page/admin/AuditLogsPage';
 import AdminTournamentsPage from './page/admin/AdminTournamentsPage';
+import CourtsPage from './page/admin/CourtsPage';
 import FacilitiesPage from './page/admin/FacilitiesPage';
 import MaintenancePage from './page/admin/MaintenancePage';
 import NotificationTemplatesPage from './page/admin/NotificationTemplatesPage';
@@ -41,6 +42,7 @@ import PromotionsPage from './page/admin/PromotionsPage';
 import ReceptionPage from './page/admin/ReceptionPage';
 import ReportsPage from './page/admin/ReportsPage';
 import SocialManagePage from './page/admin/SocialManagePage';
+import SportsPage from './page/admin/SportsPage';
 import StaffHomePage from './page/admin/StaffHomePage';
 import StaffManagementPage from './page/admin/StaffManagementPage';
 import StaffSchedulePage from './page/admin/StaffSchedulePage';
@@ -54,12 +56,13 @@ import SignalRListener from './components/SignalRListener';
 
 function HomeRoute() {
   const { isAuthenticated, user } = useAuthStore();
+  const location = useLocation();
 
   if (isAuthenticated && user) {
-    return <Navigate to={homePathFor(user.role)} replace />;
+    return <Navigate to={`${homePathFor(user.role)}${location.search}${location.hash}`} replace />;
   }
 
-  return <HomePage />;
+  return <Navigate to={`/home${location.search}${location.hash}`} replace />;
 }
 
 function App() {
@@ -83,6 +86,7 @@ function App() {
       <Routes>
         {/* ================= PUBLIC ROUTES ================= */}
         <Route path="/" element={<HomeRoute />} />
+        <Route path="/home" element={<HomePage />} />
         <Route path="/facilities" element={<PublicFacilitiesPage />} />
         <Route path="/social" element={<SocialSessionsPage />} />
         <Route path="/social/:id" element={<SocialSessionDetailPage />} />
@@ -244,6 +248,8 @@ function App() {
 
           {/* Facility Management */}
           <Route path="facilities" element={<FacilitiesPage />} />
+          <Route path="courts" element={<CourtsPage />} />
+          <Route path="sports" element={<SportsPage />} />
           <Route path="pricing" element={<PricingPage />} />
           <Route path="promotions" element={<PromotionsPage />} />
           <Route path="notifications" element={<NotificationTemplatesPage />} />

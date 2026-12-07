@@ -21,8 +21,8 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
     private static readonly Dictionary<string, string[]> AllowedTransitions = new()
     {
         ["Draft"] = ["OpenReg", "Finished"],
-        ["OpenReg"] = ["Draft", "DrawCompleted", "InProgress", "Finished"],
-        ["DrawCompleted"] = ["InProgress", "Finished"],
+        ["OpenReg"] = ["Draft", "Finished"],
+        ["DrawCompleted"] = ["Finished"],
         ["InProgress"] = ["Finished"],
         ["Finished"] = []
     };
@@ -168,23 +168,6 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             var staffFacilityId = await uow.CheckIns.GetStaffFacilityIdAsync(staffUserId);
             if (staffFacilityId != tournament.FacilityId)
                 throw new ForbiddenException("Bạn không có quyền quản lý giải đấu của cơ sở khác.");
-        }
-
-        if (tournament.TournamentType == "SingleElimination" &&
-            (tournament.Matches.Count > 0 || cleanStatus is "DrawCompleted" or "InProgress"))
-            throw new ConflictException("Trạng thái giải loại trực tiếp được cập nhật bằng sinh nhánh và kết quả trận đấu.");
-
-        if (cleanStatus is "DrawCompleted" or "InProgress")
-        {
-            foreach (var team in tournament.Teams.Where(team => team.Status != "Disqualified"))
-            {
-                var payment = tournament.EntryFee > 0
-                    ? await uow.Payments.GetLatestPaymentForTournamentTeamAsync(team.Id)
-                    : null;
-                if (team.Status != "Approved" ||
-                    (tournament.EntryFee > 0 && payment?.Status != Domain.Enums.PaymentStatus.Confirmed))
-                    throw new ConflictException($"Đội '{team.TeamName}' chưa hoàn tất thanh toán. Chưa thể bốc thăm hoặc bắt đầu giải.");
-            }
         }
 
         tournament.Status = cleanStatus;
@@ -364,10 +347,11 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
         {
             // Legacy registrations were approved before payment. Present approval
             // from the recorded payment without modifying historical rows on a GET.
-            var payment = team.Status == "Approved"
+            var paidByVoucher = team.UserVoucherId is not null && team.DiscountAmount >= tournament.EntryFee;
+            var payment = team.Status == "Approved" && !paidByVoucher
                 ? await uow.Payments.GetLatestPaymentForTournamentTeamAsync(team.Id)
                 : null;
-            teams.Add(team.Status == "Approved" && payment?.Status != Domain.Enums.PaymentStatus.Confirmed
+            teams.Add(team.Status == "Approved" && !paidByVoucher && payment?.Status != Domain.Enums.PaymentStatus.Confirmed
                 ? team with { Status = "Registered", SeedNumber = null }
                 : team);
         }
@@ -454,6 +438,8 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
                 a.IsCaptain,
                 a.User?.PlayerProfile?.NumericSkillRating,
                 a.User?.PlayerProfile?.SkillLevel))
-            .ToList()
+            .ToList(),
+        team.DiscountAmount,
+        team.UserVoucherId
     );
 }

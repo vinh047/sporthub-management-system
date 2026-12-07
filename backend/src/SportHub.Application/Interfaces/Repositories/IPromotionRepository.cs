@@ -1,5 +1,7 @@
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Loyalty;
+using SportHub.Domain.Entities.Social;
+using SportHub.Domain.Entities.Tournament;
 
 namespace SportHub.Application.Interfaces.Repositories;
 
@@ -21,4 +23,6 @@ public interface IPromotionRepository : IRepository<Promotion>
     /// voucher tạo từ mã nhập tay bị xóa. Không gọi SaveChanges.
     /// </summary>
     Task ReleaseVoucherForBookingAsync(Booking booking);
+    Task ReleaseVoucherForSocialParticipantAsync(SocialParticipant participant);
+    Task ReleaseVoucherForTournamentTeamAsync(TournamentTeam team);
 }

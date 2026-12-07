@@ -13,8 +13,6 @@ public class BookingNoShowService(
     ICourtStatusNotifier courtStatusNotifier,
     ILogger<BookingNoShowService>? logger = null) : IBookingNoShowService
 {
-    public static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(30);
-
     public async Task<int> ScanAsync(CancellationToken cancellationToken = default)
     {
         var now = VietnamTime.Now;
@@ -68,7 +66,7 @@ public class BookingNoShowService(
         return processed.Count;
     }
 
-    /// <summary>Đơn Confirmed, chưa ca nào check-in và đã quá giờ bắt đầu ca đầu tiên 30 phút.</summary>
+    /// <summary>Đơn Confirmed, chưa ca nào check-in và đã kết thúc ca đặt cuối cùng.</summary>
     public static bool IsNoShow(Booking booking, DateTime vietnamNow)
     {
         if (booking.BookingStatus != BookingStatus.Confirmed ||
@@ -76,7 +74,7 @@ public class BookingNoShowService(
             booking.Details.Any(detail => detail.CheckInLogs.Count > 0))
             return false;
 
-        var firstStart = booking.Details.Min(detail => detail.PlayDate.ToDateTime(detail.TimeSlot.StartTime));
-        return vietnamNow >= firstStart + GracePeriod;
+        var finalEnd = booking.Details.Max(detail => detail.PlayDate.ToDateTime(detail.TimeSlot.EndTime));
+        return vietnamNow >= finalEnd;
     }
 }

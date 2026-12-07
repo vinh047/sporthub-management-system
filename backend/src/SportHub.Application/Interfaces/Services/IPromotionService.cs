@@ -13,6 +13,12 @@ public interface IPromotionService
     Task<PromotionDiscountResponse> ValidateAsync(ValidatePromotionRequest request, int userId);
     Task<IEnumerable<UserVoucherResponse>> GetWalletAsync(int userId);
     Task<UserVoucherResponse> ClaimAsync(int promotionId, int userId);
+    Task<IReadOnlyList<EligibleVoucherResponse>> GetEligibleBookingVouchersAsync(int bookingId, int userId);
+    Task<PromotionDiscountResponse?> ApplyBestVoucherAsync(int bookingId, int userId);
+    Task<IReadOnlyList<EligibleVoucherResponse>> GetEligibleVouchersForAmountAsync(
+        decimal orderAmount, int userId, bool isOffPeak = false);
+    Task<PromotionDiscountResponse?> ApplyBestVoucherToAmountAsync(
+        decimal orderAmount, int userId, int? userVoucherId = null, bool isOffPeak = false);
 
     /// <summary>Áp voucher trong ví vào đơn đang giữ chỗ.</summary>
     Task<PromotionDiscountResponse> RedeemAsync(RedeemVoucherRequest request, int userId);

@@ -7,6 +7,7 @@ import type { Booking, BookingDetail, BookingDetailResponse } from '../../api/bo
 import { getErrorMessage } from '../../api/errors';
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
 import Dialog from '../../components/ui/Dialog';
+import { utcMillis } from '../../utils/dateTime';
 
 const statusLabels: Record<string, { label: string; className: string }> = {
   Held: { label: 'Chờ thanh toán', className: 'bg-yellow-100 text-yellow-900' },
@@ -75,6 +76,7 @@ export default function MyBookingsPage() {
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [payingBookingId, setPayingBookingId] = useState<number | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [detailBookingId, setDetailBookingId] = useState<number | null>(null);
@@ -186,6 +188,18 @@ export default function MyBookingsPage() {
     }
   };
 
+  const payBooking = async (booking: Booking) => {
+    if (payingBookingId !== null) return;
+    setPayingBookingId(booking.id);
+    try {
+      const payment = await bookingApi.createVnPayPayment(booking.id);
+      window.location.assign(payment.paymentUrl);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+      setPayingBookingId(null);
+    }
+  };
+
   return (
     <section className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -261,6 +275,11 @@ export default function MyBookingsPage() {
             <div className="space-y-3">
               {filteredBookings.map((booking) => {
                 const detailGroups = groupBookingDetails(booking.details);
+                const holdExpiresAt = booking.holdExpiresAt ? utcMillis(booking.holdExpiresAt) : Number.NaN;
+                const canResumePayment =
+                  booking.status === 'Held' &&
+                  booking.paymentStatus !== 'Confirmed' &&
+                  holdExpiresAt > Date.now();
                 const bookingLocations = Array.from(new Set(detailGroups.map(
                   (group) => `${group.facilityName} - ${group.sportName} - Sân ${group.courtName}`,
                 )));
@@ -309,6 +328,21 @@ export default function MyBookingsPage() {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
+                        {canResumePayment && (
+                            <button
+                              type="button"
+                              disabled={payingBookingId !== null}
+                              onClick={() => void payBooking(booking)}
+                              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                            >
+                              <CreditCard size={16} aria-hidden="true" />
+                              {payingBookingId === booking.id
+                                ? 'Đang chuyển đến VNPay...'
+                                : booking.paymentStatus === 'Pending'
+                                  ? 'Tiếp tục thanh toán'
+                                  : 'Thanh toán qua VNPay'}
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => void openBookingDetail(booking.id)}
@@ -439,7 +473,7 @@ export default function MyBookingsPage() {
               </div>
               {bookingDetail.holdExpiresAt && bookingDetail.status === 'Held' && (
                 <p className="text-sm text-yellow-800">
-                  Hạn thanh toán: {new Date(bookingDetail.holdExpiresAt).toLocaleString('vi-VN')}
+                  Hạn thanh toán: {new Date(utcMillis(bookingDetail.holdExpiresAt)).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </p>
               )}
               <div className="space-y-2 pt-2">

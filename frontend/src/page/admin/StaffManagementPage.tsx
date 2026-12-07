@@ -66,6 +66,26 @@ const initialForm: StaffForm = {
   isActive: true,
 };
 
+const PERMISSION_COPY: Record<string, { title: string; description: string }> = {
+  BOOKING: { title: 'Đặt sân', description: 'Tra cứu và quản lý đơn đặt sân.' },
+  CHECKIN: { title: 'Check-in', description: 'Xác nhận khách nhận sân và hoàn tất ca chơi.' },
+  COURT: { title: 'Sân', description: 'Xem và quản lý lịch, trạng thái sân.' },
+  FACILITY: { title: 'Cơ sở', description: 'Xem thông tin cơ sở được phân công.' },
+  PLAYER: { title: 'Người chơi', description: 'Tra cứu và quản lý hồ sơ người chơi.' },
+  POS: { title: 'Bán hàng tại quầy', description: 'Tạo đơn và thu tiền tại quầy.' },
+  REPORT: { title: 'Báo cáo', description: 'Xem báo cáo hoạt động và doanh thu.' },
+  SOCIAL: { title: 'Buổi giao lưu', description: 'Quản lý các buổi chơi Social.' },
+  TOURNAMENT: { title: 'Giải đấu', description: 'Quản lý giải đấu và kết quả thi đấu.' },
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  ACCESS: 'Truy cập',
+  READ: 'Xem',
+  CREATE: 'Tạo mới',
+  UPDATE: 'Cập nhật',
+  DELETE: 'Xóa',
+};
+
 export default function StaffManagementPage() {
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
@@ -209,7 +229,20 @@ export default function StaffManagementPage() {
 
       await loadData();
     } catch (error) {
-      toast.error(getErrorMessage(error, 'Không thể lưu thông tin nhân viên.'));
+      const message = getErrorMessage(error, 'Không thể lưu thông tin nhân viên.');
+      const normalizedMessage = message.toLocaleLowerCase('vi');
+      const field: StaffField | undefined =
+        /điện thoại|số điện thoại|phone/.test(normalizedMessage) ? 'phoneNumber' :
+        /mật khẩu|password/.test(normalizedMessage) ? 'password' :
+        /cơ sở|facility/.test(normalizedMessage) ? 'managedFacilityId' :
+        /họ tên|họ và tên|full name/.test(normalizedMessage) ? 'fullName' :
+        /chức vụ|vị trí|position/.test(normalizedMessage) ? 'position' :
+        undefined;
+      if (field) {
+        setFormErrors((current) => ({ ...current, [field]: message }));
+      } else {
+        toast.error(message);
+      }
     } finally {
       setSaving(false);
     }
@@ -684,7 +717,9 @@ export default function StaffManagementPage() {
                 {Object.entries(permissionGroups).map(([resource, items]) => (
                   <div key={resource} className="overflow-hidden rounded-xl border border-gray-200">
                     <div className="bg-gray-50 px-4 py-3">
-                      <h3 className="font-bold text-gray-800">{resource}</h3>
+                      <h3 className="font-bold text-gray-800">
+                        {PERMISSION_COPY[resource]?.title ?? resource}
+                      </h3>
                     </div>
 
                     <div className="divide-y divide-gray-100">
@@ -694,10 +729,14 @@ export default function StaffManagementPage() {
                           className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
                         >
                           <div className="min-w-0">
-                            <p className="break-words font-medium text-gray-800">{permission.description}</p>
+                            <p className="break-words font-medium text-gray-800">
+                              {PERMISSION_COPY[permission.resource]?.description ?? permission.description}
+                            </p>
 
                             <p className="mt-1 text-xs text-gray-400">
-                              {permission.resource}.{permission.action}
+                              {PERMISSION_COPY[permission.resource]?.title ?? permission.resource}
+                              {' · '}
+                              {ACTION_LABELS[permission.action] ?? permission.action}
                             </p>
 
                             <div className="mt-2 flex flex-wrap gap-2">

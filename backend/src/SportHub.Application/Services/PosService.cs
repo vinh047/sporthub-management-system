@@ -106,6 +106,7 @@ public class PosService(
             GuestPhone = request.GuestPhone.Trim(),
             TotalAmount = total,
             DiscountAmount = tierDiscount,
+            TierDiscountAmount = tierDiscount,
             FinalAmount = finalAmount,
             BookingStatus = BookingStatus.Confirmed,
             CreatedByStaffId = staffUserId

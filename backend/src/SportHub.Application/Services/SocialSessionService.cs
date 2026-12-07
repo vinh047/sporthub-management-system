@@ -13,6 +13,15 @@ public class SocialSessionService(
     IUnitOfWork uow,
     ICourtStatusNotifier? courtStatusNotifier = null) : ISocialSessionService
 {
+    public async Task<IReadOnlyList<SocialTimeSlotDto>> GetTimeSlotsAsync(int userId)
+    {
+        await GetManagerAsync(userId);
+        return (await uow.Facilities.GetTimeSlotsAsync())
+            .OrderBy(slot => slot.SlotIndex)
+            .Select(slot => new SocialTimeSlotDto(slot.Id, slot.SlotIndex, slot.StartTime, slot.EndTime))
+            .ToList();
+    }
+
     public async Task<IEnumerable<SocialSessionListItemDto>> SearchAsync(int? sportId, int? facilityId, decimal? minSkill, decimal? maxSkill, DateOnly? date)
     {
         if (sportId is <= 0 || facilityId is <= 0 || minSkill is < 1 or > 5 || maxSkill is < 1 or > 5 || minSkill > maxSkill)
@@ -161,6 +170,9 @@ public class SocialSessionService(
         if (sport is null || !sport.IsActive) throw new NotFoundException("Môn thể thao hoạt động", input.SportId);
         if (input.StartTime < facility.OpenTime || input.EndTime > facility.CloseTime)
             throw new ValidationException(["Giờ chơi phải nằm trong giờ mở cửa cơ sở."]);
+        if (!SocialTimeSlotPolicy.IsConfiguredContiguousRange(
+                await uow.Facilities.GetTimeSlotsAsync(), input.StartTime, input.EndTime))
+            throw new ValidationException(["Giờ bắt đầu và kết thúc phải bao phủ trọn vẹn một hoặc nhiều khung giờ liên tiếp đã cấu hình."]);
         foreach (var courtId in input.CourtIds)
         {
             var court = await uow.Courts.GetByIdAsync(courtId);

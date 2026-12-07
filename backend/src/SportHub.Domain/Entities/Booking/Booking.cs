@@ -11,6 +11,7 @@ public class Booking : BaseEntity
     public string? GuestPhone { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal DiscountAmount { get; set; } = 0;
+    public decimal? TierDiscountAmount { get; set; }
     public decimal FinalAmount { get; set; }        // = TotalAmount - DiscountAmount
     public DateTime? HoldExpiresAt { get; set; }    // Hết hạn giữ chỗ
     public BookingStatus BookingStatus { get; set; } = BookingStatus.Held;

@@ -10,7 +10,10 @@ using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : ITournamentPaymentService
+public class TournamentPaymentService(
+    IUnitOfWork uow,
+    IVnPayGateway gateway,
+    IPromotionService? promotions = null) : ITournamentPaymentService
 {
     /// <summary>
     /// Giao dịch chờ quá lâu (link VNPay hết hạn sau 15 phút, IPN trễ tối đa vài giờ) được coi là bỏ dở,
@@ -19,7 +22,8 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
     public static readonly TimeSpan AbandonedPendingAfter = TimeSpan.FromHours(24);
 
     public async Task<TournamentVnPayPaymentLinkResponse> CreateVnPayPaymentAsync(
-        int tournamentId, int teamId, int userId, string clientIp, CancellationToken cancellationToken = default)
+        int tournamentId, int teamId, int userId, string clientIp,
+        CancellationToken cancellationToken = default, int? userVoucherId = null)
     {
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -52,7 +56,36 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
                 return new(team.Id, tournament.Id, team.TeamName, latest.Amount, latest.ReferenceCode!, latest.PaymentUrl, expiry);
             }
 
-            var amount = ToMinorUnits(tournament.EntryFee);
+            if (team.UserVoucherId is null || team.UserVoucherId != userVoucherId)
+            {
+                if (team.UserVoucherId is not null)
+                    await uow.Promotions.ReleaseVoucherForTournamentTeamAsync(team);
+
+                if (promotions is null && userVoucherId is not null)
+                    throw new ConflictException("Chức năng voucher hiện không khả dụng.");
+                var discount = promotions is null
+                    ? null
+                    : await promotions.ApplyBestVoucherToAmountAsync(
+                        tournament.EntryFee, userId, userVoucherId);
+                team.UserVoucherId = discount?.UserVoucherId;
+                team.DiscountAmount = discount?.DiscountAmount ?? 0m;
+                if (team.UserVoucherId is int selectedVoucherId)
+                    team.UserVoucher = await uow.Promotions.GetUserVoucherAsync(selectedVoucherId, userId);
+            }
+
+            var payableAmount = Math.Max(0m, tournament.EntryFee - team.DiscountAmount);
+            if (payableAmount == 0m)
+            {
+                team.Status = "Approved";
+                await uow.SaveChangesAsync(cancellationToken);
+                await uow.CommitTransactionAsync();
+                return new(team.Id, tournament.Id, team.TeamName, 0m, string.Empty, null, now, PaidByVoucher: true);
+            }
+
+            if (team.Status == "Approved")
+                team.Status = "Registered";
+
+            var amount = ToMinorUnits(payableAmount);
             var method = await uow.Payments.GetMethodByCodeAsync("VNPAY")
                 ?? throw new ValidationException(["Phương thức thanh toán VNPay chưa được kích hoạt."]);
             var reference = $"TN{Guid.NewGuid():N}"[..26];
@@ -60,13 +93,13 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
             var url = gateway.CreatePaymentUrl(reference, amount, $"Thanh toan giai dau {tournament.Id} doi {team.Id}", clientIp, now, expiresAt);
             await uow.Payments.AddAsync(new PaymentTransaction
             {
-                TournamentTeamId = team.Id, PaymentMethodId = method.Id, Amount = tournament.EntryFee,
+                TournamentTeamId = team.Id, PaymentMethodId = method.Id, Amount = payableAmount,
                 ReferenceCode = reference, PaymentUrl = url, CreatedAt = now,
                 Status = PaymentStatus.Pending, TransactionType = PaymentTransactionType.Payment
             });
             await uow.SaveChangesAsync(cancellationToken);
             await uow.CommitTransactionAsync();
-            return new(team.Id, tournament.Id, team.TeamName, tournament.EntryFee, reference, url, expiresAt);
+            return new(team.Id, tournament.Id, team.TeamName, payableAmount, reference, url, expiresAt);
         }
         catch
         {
@@ -80,9 +113,18 @@ public class TournamentPaymentService(IUnitOfWork uow, IVnPayGateway gateway) : 
     {
         var (tournament, team) = await GetOwnedTeamAsync(tournamentId, teamId, userId);
         var payment = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(teamId);
-        var teamStatus = team.Status == "Approved" && tournament.EntryFee > 0 && payment?.Status != PaymentStatus.Confirmed
+        var coveredByVoucher = team.UserVoucherId is not null && team.DiscountAmount >= tournament.EntryFee;
+        var teamStatus = team.Status == "Approved" && tournament.EntryFee > 0 &&
+                         payment?.Status != PaymentStatus.Confirmed && !coveredByVoucher
             ? "Registered" : team.Status;
-        return payment is null ? null : new(payment.Id, tournament.Id, tournament.Name, team.Id, team.TeamName,
+        if (payment is null)
+            return coveredByVoucher
+                ? new(0, tournament.Id, tournament.Name, team.Id, team.TeamName, teamStatus, 0m,
+                    "VOUCHER", PaymentStatus.Confirmed.ToString(), null, null, DateTime.UtcNow, DateTime.UtcNow,
+                    PaidByVoucher: true)
+                : null;
+
+        return new(payment.Id, tournament.Id, tournament.Name, team.Id, team.TeamName,
             teamStatus, payment.Amount, payment.PaymentMethod.MethodCode, payment.Status.ToString(),
             payment.ReferenceCode, payment.PaymentUrl, payment.CreatedAt, payment.ProcessedAt);
     }

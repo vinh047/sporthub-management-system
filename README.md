@@ -59,8 +59,11 @@ chuỗi ngẫu nhiên tối thiểu 32 ký tự.
 Ở môi trường khác Development, `appsettings.json` không chứa khoá: đặt
 `Jwt__Secret` và `PasswordReset__OtpSecret` (≥ 32 byte) qua biến môi trường
 hoặc `dotnet user-secrets`; API dừng ngay khi khởi động nếu thiếu. Tài khoản demo
-chỉ tự tạo khi `Auth:EnableDemoAccounts=true` (đã bật trong appsettings.Development.json). Chỉ cần điền `VNPay:TmnCode` và
-`VNPay:HashSecret` nếu thử thanh toán VNPay.
+chỉ tự tạo khi `Auth:EnableDemoAccounts=true` (đã bật trong appsettings.Development.json).
+Để thanh toán VNPay sandbox, cần cấu hình `VNPay:TmnCode`, `VNPay:HashSecret`,
+`VNPay:ReturnUrl` và `VNPay:IpnUrl`; hai URL callback phải dùng HTTPS, trong đó
+`IpnUrl` phải công khai để máy chủ VNPay truy cập. `VNPay:PaymentUrl` mặc định
+trỏ tới sandbox. Không lưu thông tin merchant thật trong source control.
 
 **Docker Compose là tùy chọn riêng.** Chỉ khi chạy bằng Docker mới cần cung cấp
 `MSSQL_SA_PASSWORD` và `JWT_SECRET` qua biến môi trường hoặc file `.env`; API
@@ -74,7 +77,9 @@ docker compose ps
 ```
 
 Compose dùng `MSSQL_SA_PASSWORD` để khởi động SQL Server và `JWT_SECRET` cho API
-trong container.
+trong container. Với VNPay, đặt thêm `VNPay__TmnCode`, `VNPay__HashSecret`,
+`VNPay__ReturnUrl` và `VNPay__IpnUrl` trong `.env`; khi phát triển trên máy cá
+nhân, dùng một HTTPS tunnel công khai cho callback thay vì `localhost`.
 
 Dừng SQL Server khi không dùng:
 

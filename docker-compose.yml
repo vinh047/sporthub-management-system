@@ -22,6 +22,7 @@ services:
       VNPay__IpnUrl: ${VNPay__IpnUrl:-}
       VNPay__FrontendReturnUrl: ${VNPay__FrontendReturnUrl:-http://localhost:8088/player/my-bookings}
       VNPay__TournamentFrontendReturnUrl: ${VNPay__TournamentFrontendReturnUrl:-http://localhost:8088/player/my-tournaments}
+      VNPay__SocialFrontendReturnUrl: ${VNPay__SocialFrontendReturnUrl:-http://localhost:8088/player/social-tickets}
     depends_on:
       sqlserver:
         condition: service_healthy

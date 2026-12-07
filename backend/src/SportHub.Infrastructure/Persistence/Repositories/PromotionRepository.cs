@@ -3,6 +3,8 @@ using SportHub.Application.Common;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Loyalty;
+using SportHub.Domain.Entities.Social;
+using SportHub.Domain.Entities.Tournament;
 
 namespace SportHub.Infrastructure.Persistence.Repositories;
 
@@ -65,13 +67,48 @@ public class PromotionRepository(SportHubDbContext context)
         if (booking.UserVoucherId is not int voucherId)
             return;
 
+        var tierDiscount = booking.TierDiscountAmount ?? booking.DiscountAmount;
+        booking.TierDiscountAmount = tierDiscount;
+        booking.DiscountAmount = tierDiscount;
+        booking.FinalAmount = booking.TotalAmount - tierDiscount;
         var voucher = booking.UserVoucher
             ?? await _context.UserVouchers.FirstOrDefaultAsync(v => v.Id == voucherId);
         booking.UserVoucherId = null;
         booking.UserVoucher = null;
-        if (voucher is null)
+        if (voucher is not null)
+            ReleaseVoucher(voucher);
+    }
+
+    public async Task ReleaseVoucherForSocialParticipantAsync(SocialParticipant participant)
+    {
+        if (participant.UserVoucherId is not int voucherId)
             return;
 
+        var voucher = participant.UserVoucher
+            ?? await _context.UserVouchers.FirstOrDefaultAsync(v => v.Id == voucherId);
+        participant.UserVoucherId = null;
+        participant.UserVoucher = null;
+        participant.DiscountAmount = 0;
+        if (voucher is not null)
+            ReleaseVoucher(voucher);
+    }
+
+    public async Task ReleaseVoucherForTournamentTeamAsync(TournamentTeam team)
+    {
+        if (team.UserVoucherId is not int voucherId)
+            return;
+
+        var voucher = team.UserVoucher
+            ?? await _context.UserVouchers.FirstOrDefaultAsync(v => v.Id == voucherId);
+        team.UserVoucherId = null;
+        team.UserVoucher = null;
+        team.DiscountAmount = 0;
+        if (voucher is not null)
+            ReleaseVoucher(voucher);
+    }
+
+    private void ReleaseVoucher(UserVoucher voucher)
+    {
         if (voucher.AssignedReason == VoucherReasons.PromoCode)
         {
             _context.UserVouchers.Remove(voucher);

@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { facilityApi } from '../../api/facilityApi';
 import type { Facility, FacilityDetail, Sport } from '../../api/facilityModels';
 import { socialApi, socialError } from '../../api/socialApi';
-import type { SocialInput, SocialSession } from '../../api/socialApi';
+import type { SocialInput, SocialSession, SocialTimeSlot } from '../../api/socialApi';
 import { useAuthStore } from '../../store/authStore';
 import {
   ErrorPanel,
@@ -394,6 +394,7 @@ function SocialEditor({
 }) {
   const [form, setForm] = useState(initial);
   const [facility, setFacility] = useState<FacilityDetail | null>(null);
+  const [timeSlots, setTimeSlots] = useState<SocialTimeSlot[]>([]);
   const [loading, setLoading] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const [error, setError] = useState('');
@@ -406,16 +407,19 @@ function SocialEditor({
   useEffect(() => {
     let active = true;
     setFacility(null);
+    setTimeSlots([]);
     setCatalogError('');
     if (!form.facilityId) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    facilityApi
-      .getFacility(form.facilityId)
-      .then((f) => {
-        if (active) setFacility(f);
+    Promise.all([facilityApi.getFacility(form.facilityId), socialApi.timeSlots()])
+      .then(([f, slots]) => {
+        if (active) {
+          setFacility(f);
+          setTimeSlots(slots);
+        }
       })
       .catch((e) => {
         if (active) setCatalogError(socialError(e));
@@ -432,6 +436,24 @@ function SocialEditor({
   const courts = (facility?.courts ?? []).filter(
     (c) => c.isActive && !!selectedSport && c.sportName === selectedSport.sportName,
   );
+  const orderedSlots = [...timeSlots].sort((a, b) => a.slotIndex - b.slotIndex);
+  const startOptions = orderedSlots.filter((slot) => {
+    const time = normalizeTime(slot.startTime);
+    return !facility || (time >= normalizeTime(facility.openTime) && time < normalizeTime(facility.closeTime));
+  });
+  const endOptions = (() => {
+    const startIndex = orderedSlots.findIndex((slot) => normalizeTime(slot.startTime) === normalizeTime(form.startTime));
+    if (startIndex < 0) return [];
+    const ends: string[] = [];
+    let boundary = normalizeTime(form.startTime);
+    for (let index = startIndex; index < orderedSlots.length; index += 1) {
+      const slot = orderedSlots[index];
+      if (normalizeTime(slot.startTime) !== boundary || normalizeTime(slot.endTime) <= boundary) break;
+      boundary = normalizeTime(slot.endTime);
+      ends.push(boundary);
+    }
+    return ends;
+  })();
   const validCourts =
     form.courtIds.length > 0 && form.courtIds.every((id) => courts.some((c) => c.id === id));
   const patch = <K extends keyof SocialInput>(key: K, value: SocialInput[K]) =>
@@ -458,10 +480,14 @@ function SocialEditor({
       sportId: input.sportId ? undefined : 'Vui lòng chọn môn thể thao.',
       playDate: input.playDate ? undefined : 'Vui lòng chọn ngày chơi.',
       startTime: !form.startTime ? 'Vui lòng chọn giờ bắt đầu.'
+        : !startOptions.some((slot) => normalizeTime(slot.startTime) === input.startTime)
+          ? 'Chọn giờ bắt đầu theo khung giờ đã cấu hình.'
         : input.playDate && `${input.playDate}T${input.startTime}` <= vietnamNow() ? 'Giờ bắt đầu đã qua.'
         : open && input.startTime < open ? `Cơ sở mở cửa từ ${timeLabel(open)}.` : undefined,
       endTime: !form.endTime ? 'Vui lòng chọn giờ kết thúc.'
         : form.startTime && input.startTime >= input.endTime ? 'Giờ kết thúc phải sau giờ bắt đầu.'
+        : !endOptions.includes(input.endTime)
+          ? 'Giờ kết thúc phải trùng ranh giới của khung giờ liên tiếp đã cấu hình.'
         : close && input.endTime > close ? `Cơ sở đóng cửa lúc ${timeLabel(close)}.` : undefined,
       maxParticipants: !isInt || input.maxParticipants < 1 || input.maxParticipants > 1000
         ? 'Số người tối đa là số nguyên từ 1 đến 1000.' : undefined,
@@ -575,28 +601,41 @@ function SocialEditor({
         </label>
         <label className="space-y-1 text-sm font-medium">
           Giờ bắt đầu
-          <input
+          <select
             required
-            type="time"
             value={form.startTime}
             className={inputClass}
             {...errProps('startTime')}
-            onChange={(e) => patch('startTime', e.target.value)}
-          />
+            disabled={loading || !timeSlots.length}
+            onChange={(e) => setForm((current) => ({ ...current, startTime: e.target.value, endTime: '' }))}
+          >
+            <option value="">{loading ? 'Đang tải khung giờ…' : 'Chọn giờ bắt đầu'}</option>
+            {startOptions.map((slot) => (
+              <option key={slot.id} value={normalizeTime(slot.startTime)}>{timeLabel(slot.startTime)}</option>
+            ))}
+          </select>
           <FieldError id="social-startTime-error" message={fieldErrors.startTime} />
         </label>
         <label className="space-y-1 text-sm font-medium">
           Giờ kết thúc
-          <input
+          <select
             required
-            type="time"
             value={form.endTime}
             className={inputClass}
             {...errProps('endTime')}
+            disabled={loading || !form.startTime || endOptions.length === 0}
             onChange={(e) => patch('endTime', e.target.value)}
-          />
+          >
+            <option value="">Chọn giờ kết thúc</option>
+            {endOptions.map((end) => (
+              <option key={end} value={end}>{timeLabel(end)}</option>
+            ))}
+          </select>
           <FieldError id="social-endTime-error" message={fieldErrors.endTime} />
         </label>
+        <p className="text-xs text-gray-500 sm:col-span-2 lg:col-span-3">
+          Buổi chơi phải bắt đầu và kết thúc đúng ranh giới của một hoặc nhiều khung giờ liên tiếp đã cấu hình.
+        </p>
         <label className="space-y-1 text-sm font-medium">
           Số người tối đa
           <input

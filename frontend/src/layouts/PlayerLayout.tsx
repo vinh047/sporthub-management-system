@@ -14,7 +14,7 @@ import NotificationBell from '../components/NotificationBell';
 
 // Mỗi mục menu người chơi phải trỏ tới một route đã được triển khai.
 const MENU: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: '/player', label: 'Trang chủ', icon: House },
+  { to: '/player', label: 'Tổng quan', icon: House },
   { to: '/player/booking', label: 'Đặt sân', icon: CalendarDays },
   { to: '/player/social', label: 'Social', icon: Users },
   { to: '/player/social-tickets', label: 'Vé Social', icon: TicketPercent },

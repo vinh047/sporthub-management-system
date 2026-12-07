@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { Clock, Mail, MapPin, Menu, Phone, X } from "lucide-react";
 import Brand from "./Brand";
 import { useAuthStore } from "../store/authStore";
@@ -32,6 +33,7 @@ const NAV: NavItem[] = [
 export function PublicSiteHeader() {
   const { isAuthenticated, user } = useAuthStore();
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   // Máy tính: chữ gọn để 9 mục vừa một hàng; điện thoại: mục cao ≥ 40px dễ chạm
   const desktopLinkClass =
@@ -40,9 +42,14 @@ export function PublicSiteHeader() {
     "flex min-h-11 items-center px-3 rounded-md text-[15px] text-text hover:bg-surface hover:text-primary";
 
   const hrefFor = (href: string) =>
-    location.pathname === "/" ? href : `/${href}`;
+    location.pathname === "/" || location.pathname === "/home" ? href : `/${href}`;
+  const visibleNav = NAV.filter(
+    (item) =>
+      (!isAuthenticated || item.label !== "Trang chủ") &&
+      (item.label !== "Lịch đặt sân" || (isAuthenticated && user?.role === "PLAYER")),
+  );
   const renderLinks = (linkClass: string) =>
-    NAV.map((item) =>
+    visibleNav.map((item) =>
       "href" in item ? (
         <a
           key={item.label}
@@ -63,6 +70,18 @@ export function PublicSiteHeader() {
         </Link>
       ),
     );
+  const goToBooking = () => {
+    if (isAuthenticated && user?.role !== "PLAYER") {
+      toast.error("Chức năng đặt sân dành cho tài khoản người chơi.");
+      return;
+    }
+    if (!isAuthenticated) {
+      toast("Vui lòng đăng nhập để đặt sân.");
+      navigate("/login", { state: { from: { pathname: "/player/booking" } } });
+      return;
+    }
+    navigate("/player/booking");
+  };
 
   return (
     <>
@@ -96,19 +115,20 @@ export function PublicSiteHeader() {
       </div>
       <header className="sticky top-0 z-30 bg-background/95 backdrop-blur border-b border-border">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <Link to="/" className="shrink-0">
+          <Link to="/home" className="shrink-0">
             <Brand />
           </Link>
           <nav aria-label="Điều hướng chính" className="hidden xl:flex items-center gap-0.5">
             {renderLinks(desktopLinkClass)}
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              to={isAuthenticated ? "/player/booking" : "/login"}
+            <button
+              type="button"
+              onClick={goToBooking}
               className="btn btn-primary min-h-10 whitespace-nowrap px-3 py-2.5 text-sm font-semibold shadow-md sm:px-5 sm:text-base"
             >
               Đặt sân ngay
-            </Link>
+            </button>
             <button
               type="button"
               className="xl:hidden btn h-10 w-10 shrink-0 border border-border p-0"

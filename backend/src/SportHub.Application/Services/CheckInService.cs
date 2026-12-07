@@ -406,9 +406,9 @@ public class CheckInService(
             throw new ConflictException("Khách đã Check-in nhận sân, không thể đánh dấu vắng mặt.");
         if (booking.BookingStatus != BookingStatus.Confirmed)
             throw new ConflictException("Chỉ đánh dấu vắng mặt cho đơn đã xác nhận.");
-        var firstStart = booking.Details.Min(d => d.PlayDate.ToDateTime(d.TimeSlot.StartTime));
-        if (VietnamTime.Now < firstStart)
-            throw new ConflictException("Chưa đến giờ chơi, không thể đánh dấu vắng mặt.");
+        var finalEnd = booking.Details.Max(d => d.PlayDate.ToDateTime(d.TimeSlot.EndTime));
+        if (VietnamTime.Now < finalEnd)
+            throw new ConflictException("Chỉ đánh dấu vắng mặt sau khi khung giờ cuối cùng của đơn kết thúc.");
 
         var note = request.Note?.Trim();
         var noteText = string.IsNullOrEmpty(note) ? "" : $" ({(note.Length <= 200 ? note : note[..200])})";
