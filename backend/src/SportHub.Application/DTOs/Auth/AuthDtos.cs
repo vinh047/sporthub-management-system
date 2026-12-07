@@ -6,7 +6,8 @@ public record RegisterRequest(
     string FullName,
     string PhoneNumber,
     string Password,
-    string ConfirmPassword
+    string ConfirmPassword,
+    DateOnly? DateOfBirth = null
 );
 
 public record LoginRequest(
@@ -64,4 +65,15 @@ public record ChangePasswordRequest(
     string? CurrentPassword,
     string? NewPassword,
     string? ConfirmNewPassword
+);
+
+public record ForgotPasswordRequest(
+    string PhoneNumber
+);
+
+public record ResetPasswordRequest(
+    string PhoneNumber,
+    string Otp,
+    string NewPassword,
+    string ConfirmNewPassword
 );

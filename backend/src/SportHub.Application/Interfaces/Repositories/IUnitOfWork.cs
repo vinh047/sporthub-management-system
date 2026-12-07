@@ -25,6 +25,7 @@ public interface IUnitOfWork : IDisposable
     IStaffPermissionOverrideRepository StaffPermissionOverrides { get; }
     ISystemSettingRepository SystemSettings { get; }
     ISystemAuditLogRepository SystemAuditLogs { get; }
+    IPasswordResetOtpRepository PasswordResetOtps { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
     Task CommitTransactionAsync();

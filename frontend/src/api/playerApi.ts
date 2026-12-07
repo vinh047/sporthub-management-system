@@ -6,6 +6,7 @@ export interface PlayerProfile {
     userId: number;
     fullName: string;
     phoneNumber: string;
+    dateOfBirth: string | null;
     reputationScore: number;
     numericSkillRating: number;
     skillLevel: string;

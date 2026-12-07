@@ -9,6 +9,8 @@ using SportHub.Infrastructure.Identity;
 using SportHub.Infrastructure.Payments;
 using SportHub.Infrastructure.Persistence;
 using SportHub.Infrastructure.Persistence.Repositories;
+using System.Text;
+
 
 namespace SportHub.Infrastructure;
 
@@ -55,6 +57,67 @@ public static class DependencyInjection
         // JWT & mật khẩu
         services.AddSingleton<IJwtTokenProvider, JwtTokenProvider>();
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
+        var passwordResetOptions = new PasswordResetOptions
+        {
+            OtpSecret = configuration["PasswordReset:OtpSecret"] ?? string.Empty,
+
+            OtpExpiryMinutes = int.TryParse(
+        configuration["PasswordReset:OtpExpiryMinutes"], out var expiry)
+            ? expiry : 5,
+
+            ResendCooldownSeconds = int.TryParse(
+        configuration["PasswordReset:ResendCooldownSeconds"], out var cooldown)
+            ? cooldown : 60,
+
+            MaxAttempts = int.TryParse(
+        configuration["PasswordReset:MaxAttempts"], out var attempts)
+            ? attempts : 5,
+
+            MaxRequestsPerHour = int.TryParse(
+        configuration["PasswordReset:MaxRequestsPerHour"], out var requests)
+            ? requests : 3
+        };
+
+        if (string.IsNullOrWhiteSpace(passwordResetOptions.OtpSecret) ||
+            Encoding.UTF8.GetByteCount(passwordResetOptions.OtpSecret) < 32)
+        {
+            throw new InvalidOperationException(
+                "PasswordReset:OtpSecret must contain at least 32 bytes.");
+        }
+
+        services.Configure<PasswordResetOptions>(options =>
+        {
+            options.OtpSecret = passwordResetOptions.OtpSecret;
+            options.OtpExpiryMinutes = passwordResetOptions.OtpExpiryMinutes;
+            options.ResendCooldownSeconds = passwordResetOptions.ResendCooldownSeconds;
+            options.MaxAttempts = passwordResetOptions.MaxAttempts;
+            options.MaxRequestsPerHour = passwordResetOptions.MaxRequestsPerHour;
+        });
+
+
+        services.AddScoped<IPasswordResetOtpSender, DevelopmentPasswordResetOtpSender>();
+        services.AddSingleton<IOtpHasher, HmacOtpHasher>();
+
+        var useDevelopmentSender = string.Equals(
+    configuration["PasswordReset:UseDevelopmentSender"],
+    "true",
+    StringComparison.OrdinalIgnoreCase
+);
+
+        if (useDevelopmentSender)
+        {
+            services.AddScoped<
+                IPasswordResetOtpSender,
+                DevelopmentPasswordResetOtpSender
+            >();
+        }
+        else
+        {
+            services.AddScoped<
+                IPasswordResetOtpSender,
+                UnconfiguredPasswordResetOtpSender
+            >();
+        }
 
         // Background Jobs
         services.AddHostedService<HoldSlotExpiryJob>();

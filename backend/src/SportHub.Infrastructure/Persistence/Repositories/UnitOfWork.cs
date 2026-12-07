@@ -12,6 +12,7 @@ public class UnitOfWork(SportHubDbContext context) : IUnitOfWork
 
     // User và Profile
     public IUserRepository Users { get; } = new UserRepository(context);
+    public IPasswordResetOtpRepository PasswordResetOtps { get; } = new PasswordResetOtpRepository(context);
     public IStaffProfileRepository StaffProfiles { get; } = new StaffProfileRepository(context);
     public IPlayerProfileRepository PlayerProfiles { get; } = new PlayerProfileRepository(context);
     public ILoyaltyHistoryRepository LoyaltyHistories { get; } = new LoyaltyHistoryRepository(context);

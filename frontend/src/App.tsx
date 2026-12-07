@@ -16,6 +16,7 @@ import TournamentHubPage, {
     LegacyMyTournamentsRedirect,
 } from './page/user/TournamentHubPage';
 import VouchersPage from './page/user/VouchersPage';
+import ForgotPasswordPage from './page/auth/ForgotPasswordPage';
 
 // Player layout and pages
 import PlayerLayout from './layouts/PlayerLayout';
@@ -91,8 +92,9 @@ function App() {
                 < Route path = "/tournaments" element = {< TournamentHubPage />} />
                     < Route path = "/vouchers" element = {< VouchersPage />} />
                         < Route path = "/login" element = {< LoginPage audience="player" />} />
+                            < Route path = "/forgot-password" element = {< ForgotPasswordPage />} />
                             < Route path = "/staff/login" element = {< LoginPage audience="staff" />} />
-                                < Route path = "/admin/login" element = {< LoginPage audience="staff" />} />
+                            < Route path = "/admin/login" element = {< LoginPage audience="staff" />} />
                             < Route path = "/register" element = {< RegisterPage />} />
 
 {/* ================= PLAYER ROUTES ================= */ }

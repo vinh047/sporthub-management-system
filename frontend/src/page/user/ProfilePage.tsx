@@ -33,6 +33,8 @@ export default function ProfilePage() {
     const [previewUrl, setPreviewUrl] = useState('');
     const [loading, setLoading] = useState(false);
     const [avatarLoading, setAvatarLoading] = useState(false);
+    const [dateOfBirth, setDateOfBirth] = useState('');
+    const [skillLevel, setSkillLevel] = useState('Beginner');
 
     useEffect(() => {
         const loadProfile = async () => {
@@ -40,6 +42,8 @@ export default function ProfilePage() {
                 const data = await playerProfileApi.getMyProfile();
                 setFullName(data.fullName ?? '');
                 setPhoneNumber(data.phoneNumber ?? '');
+                setDateOfBirth(data.dateOfBirth ?? '');
+                setSkillLevel(data.skillLevel ?? 'Beginner');
                 setAvatarUrl(data.avatarUrl ?? null);
                 updateUser({ avatarUrl: data.avatarUrl ?? null });
             } catch (error) {
@@ -169,40 +173,57 @@ export default function ProfilePage() {
             return;
         }
 
+        if (dateOfBirth && dateOfBirth > maxDate) {
+            toast.error('Ngày sinh không được lớn hơn ngày hiện tại.');
+            return;
+        }
+
         try {
             setLoading(true);
 
-            const response = await authApi.updateAccount({
+            // Cập nhật họ tên và số điện thoại
+            const accountResponse = await authApi.updateAccount({
                 fullName: fullName.trim(),
                 phoneNumber: phoneNumber.trim(),
             });
 
-            if (!response.success || !response.data) {
-                toast.error(response.message || 'Cập nhật thông tin thất bại.');
+            if (!accountResponse.success || !accountResponse.data) {
+                toast.error(
+                    accountResponse.message || 'Cập nhật thông tin thất bại.',
+                );
                 return;
             }
 
-            updateUser({
-                fullName: response.data.fullName,
-                phoneNumber: response.data.phoneNumber,
+            // Cập nhật ngày sinh và trình độ người chơi
+            await playerProfileApi.updateMyProfile({
+                skillLevel,
+                dateOfBirth: dateOfBirth || null,
             });
 
-            setFullName(response.data.fullName);
-            setPhoneNumber(response.data.phoneNumber);
+            updateUser({
+                fullName: accountResponse.data.fullName,
+                phoneNumber: accountResponse.data.phoneNumber,
+            });
+
+            setFullName(accountResponse.data.fullName);
+            setPhoneNumber(accountResponse.data.phoneNumber);
 
             toast.success('Cập nhật thông tin cá nhân thành công!');
         } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : 'Không thể cập nhật thông tin.',
-            );
+            toast.error(getErrorMessage(error));
         } finally {
             setLoading(false);
         }
     };
 
     const displayedAvatar = previewUrl || getAvatarSrc(avatarUrl);
+
+    const today = new Date();
+    const maxDate = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, '0'),
+        String(today.getDate()).padStart(2, '0'),
+    ].join('-');
 
     return (
         <div className= "mx-auto max-w-3xl space-y-6" >
@@ -335,6 +356,25 @@ maxLength = { 15}
 className = "w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
     />
     </div>
+
+    < div >
+    <label
+        htmlFor="dateOfBirth"
+className = "mb-2 block text-sm font-medium text-gray-700"
+    >
+    Ngày sinh
+        </label>
+
+        < input
+id = "dateOfBirth"
+type = "date"
+value = { dateOfBirth }
+max = { maxDate }
+onChange = {(event) => setDateOfBirth(event.target.value)}
+className = "w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+    />
+
+            </div>
 
     < div className = "flex justify-end border-t border-gray-100 pt-5" >
         <button
