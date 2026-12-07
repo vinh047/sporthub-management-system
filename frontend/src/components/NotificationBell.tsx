@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bell, RefreshCw } from 'lucide-react';
 import { useNotificationStore } from '../store/notificationStore';
+import Dialog from './ui/Dialog';
 
 export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
+  const [selectedNotificationId, setSelectedNotificationId] = useState<number | null>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
 
   const { notifications, unreadCount, isLoading, error, fetchNotifications, markAsRead, markAllAsRead } =
     useNotificationStore();
@@ -19,19 +22,34 @@ export default function NotificationBell() {
   const handleRead = async (id: number) => {
     await markAsRead(id);
   };
+  const selectedNotification = notifications.find((item) => item.id === selectedNotificationId) ?? null;
+
+  const handleSelectNotification = (id: number) => {
+    setSelectedNotificationId(id);
+    void handleRead(id);
+  };
 
   // Esc để đóng danh sách thông báo
   useEffect(() => {
     if (!isOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !wrapperRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsOpen(false);
     };
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [isOpen]);
 
   return (
-    <div className="notification-wrapper">
+    <div ref={wrapperRef} className="notification-wrapper">
       <button
         type="button"
         className="notification-bell"
@@ -50,8 +68,6 @@ export default function NotificationBell() {
 
       {isOpen && (
         <>
-          <div className="notification-backdrop" aria-hidden="true" onClick={() => setIsOpen(false)} />
-
           <div className="notification-dropdown" role="dialog" aria-label="Thông báo">
             <div className="notification-header">
               <div>
@@ -94,15 +110,11 @@ export default function NotificationBell() {
                     tabIndex={0}
                     aria-label={`${item.isRead ? '' : 'Chưa đọc: '}${item.title}`}
                     className={`notification-item ${item.isRead ? 'is-read' : 'is-unread'}`}
-                    onClick={() => {
-                      if (!item.isRead) {
-                        void handleRead(item.id);
-                      }
-                    }}
+                    onClick={() => handleSelectNotification(item.id)}
                     onKeyDown={(event) => {
-                      if ((event.key === 'Enter' || event.key === ' ') && !item.isRead) {
+                      if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        void handleRead(item.id);
+                        handleSelectNotification(item.id);
                       }
                     }}
                   >
@@ -126,6 +138,16 @@ export default function NotificationBell() {
           </div>
         </>
       )}
+      <Dialog
+        open={selectedNotification !== null}
+        title={selectedNotification?.title ?? 'Thông báo'}
+        description={selectedNotification ? new Date(selectedNotification.createdAt).toLocaleString('vi-VN') : undefined}
+        onOpenChange={(open) => { if (!open) setSelectedNotificationId(null); }}
+      >
+        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
+          {selectedNotification?.content}
+        </p>
+      </Dialog>
     </div>
   );
 }

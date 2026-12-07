@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { CalendarDays, CreditCard, Eye, MapPin, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
+import { CalendarDays, CreditCard, Eye, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
 import { bookingApi } from '../../api/bookingApi';
 import type { Booking, BookingDetail, BookingDetailResponse } from '../../api/bookingApi';
 import { getErrorMessage } from '../../api/errors';
@@ -258,27 +258,27 @@ export default function MyBookingsPage() {
               <p className="mt-1 text-sm text-gray-500">Thử đổi từ khóa hoặc bộ lọc.</p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {filteredBookings.map((booking) => {
                 const detailGroups = groupBookingDetails(booking.details);
                 const bookingLocations = Array.from(new Set(detailGroups.map(
                   (group) => `${group.facilityName} - ${group.sportName} - Sân ${group.courtName}`,
                 )));
                 return (
-                  <article key={booking.id} className="rounded-2xl border border-gray-200 border-l-4 border-l-red-600 bg-white p-4 shadow-md transition hover:shadow-lg sm:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                  <article key={booking.id} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm transition hover:shadow-md sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
                         <h2 className="break-words text-lg font-bold text-gray-900">{bookingLocations.join(' / ') || 'Đơn đặt sân'}</h2>
-                        <p className="mt-1 break-all font-mono text-xs text-gray-500">Mã đơn: {booking.bookingCode}</p>
+                        <p className="mt-0.5 break-all font-mono text-xs text-gray-500">Mã đơn: {booking.bookingCode}</p>
                       </div>
                       <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${statusLabels[booking.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>
                         {statusLabels[booking.status]?.label ?? booking.status}
                       </span>
                     </div>
 
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-2 space-y-1.5">
                       {detailGroups.map((group) => (
-                        <div key={group.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-gray-50 px-3 py-2.5">
+                        <div key={group.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-gray-50 px-3 py-2">
                           <div className="min-w-0 text-sm text-gray-600">
                             <p className="flex flex-wrap items-center gap-x-1.5">
                               <CalendarDays size={14} aria-hidden="true" />
@@ -297,7 +297,7 @@ export default function MyBookingsPage() {
                       ))}
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
                       <div>
                         <p className="text-xs text-gray-500">Tổng thanh toán</p>
                         <p className="text-lg font-bold text-gray-900">{booking.totalAmount.toLocaleString('vi-VN')} đ</p>

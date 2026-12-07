@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import toast from 'react-hot-toast';
-import { CalendarDays, LoaderCircle, MapPin, Trophy } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { CalendarDays, LoaderCircle, MapPin, ReceiptText, Trophy } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { bookingApi } from '../../api/bookingApi';
 import type { Booking, CourtAvailability, SlotAvailability, VietQrPayment } from '../../api/bookingApi';
 import { facilityApi } from '../../api/facilityApi';
@@ -427,9 +427,18 @@ export default function BookingPage() {
 
   return (
     <section className="space-y-6 pb-20 lg:pb-0">
-      <header>
-        <h1 className="text-2xl font-bold sm:text-3xl">Đặt sân trực tuyến</h1>
-        <p className="mt-1 text-sm text-gray-500">Chạm hoặc kéo qua các khung giờ còn trống để chọn liên tiếp. Lịch được cập nhật theo thời gian thực.</p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold sm:text-3xl">Đặt sân trực tuyến</h1>
+          <p className="mt-1 text-sm text-gray-500">Chạm hoặc kéo qua các khung giờ còn trống để chọn liên tiếp. Lịch được cập nhật theo thời gian thực.</p>
+        </div>
+        <Link
+          to="/player/my-bookings"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 font-semibold text-white transition hover:bg-red-800 hover:text-white"
+        >
+          <ReceiptText size={17} aria-hidden="true" />
+          Đơn của tôi
+        </Link>
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -596,11 +605,11 @@ export default function BookingPage() {
                 {creatingQr ? 'Đang tạo mã...' : 'Thanh toán bằng VietQR'}
               </button>
             )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-              <button type="button" disabled={paying || cancellingHold} onClick={() => void cancelHold()} className="min-h-10 rounded-xl border border-red-200 px-4 py-2 text-red-700 disabled:opacity-60">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+              <button type="button" disabled={paying || cancellingHold} onClick={() => void cancelHold()} className="min-h-12 w-full rounded-xl border border-red-200 px-4 py-2 text-red-700 disabled:opacity-60">
                 {cancellingHold ? 'Đang hủy...' : 'Hủy giữ chỗ'}
               </button>
-              <button type="button" disabled={paying || cancellingHold || redeemingVoucher || applyingCode || Boolean(vietQr) || !hold.holdExpiresAt} onClick={() => void payWithVnPay()} className="min-h-10 rounded-xl border border-gray-300 px-4 py-2 font-semibold text-gray-800 disabled:opacity-60">
+              <button type="button" disabled={paying || cancellingHold || redeemingVoucher || applyingCode || Boolean(vietQr) || !hold.holdExpiresAt} onClick={() => void payWithVnPay()} className="min-h-12 w-full rounded-xl border border-gray-300 px-4 py-2 font-semibold text-gray-800 disabled:opacity-60">
                 {paying ? 'Đang chuyển đến VNPay...' : 'Thanh toán qua VNPay'}
               </button>
             </div>
