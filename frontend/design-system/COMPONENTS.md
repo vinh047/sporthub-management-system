@@ -32,6 +32,10 @@ The first iteration intentionally does not add a generic dropdown, table, tabs, 
 | `BookingStatusBadge` / `PaymentStatusBadge` | Consistent Vietnamese labels and semantic variants |
 | `ConfirmDialog` | Confirmation flow built on `Dialog` and `Button` |
 
+### Player profile layout
+
+`PlayerProfileLayout` is the shared shell for `/player/profile`, `/player/profile/skills`, and `/player/profile/security`. It shows the signed-in player's avatar and identity above a vertical profile-section menu on desktop, with an active-route indicator and a current-section heading. On narrow screens the identity block becomes horizontal and the links reflow into a compact grid. Each child route retains ownership of its own data loading, forms, and business behavior.
+
 ## Booking domain components
 
 ### `BookingSlot`

@@ -110,14 +110,6 @@ export default function PlayerSkillsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium uppercase text-red-600">Tài khoản người chơi</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-900">Kỹ năng & thành tích</h1>
-        <p className="mt-2 text-sm text-gray-500">
-          Theo dõi trình độ, thành tích thi đấu và điểm thành viên của bạn.
-        </p>
-      </div>
-
       {/* Các chỉ số thành tích */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

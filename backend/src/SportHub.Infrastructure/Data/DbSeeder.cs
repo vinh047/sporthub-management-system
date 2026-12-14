@@ -112,7 +112,7 @@ public static class DbSeeder
                 db.Roles.Add(role);
         }
 
-        await db.SaveChangesAsync();
+        await SaveChangesWithIdentityInsertAsync(db, "Roles");
 
         // 2. Mỗi module chỉ có một quyền ACCESS
         var resources = new[]
@@ -338,10 +338,6 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     private static async Task SeedSportsAsync(SportHubDbContext db, ILogger logger)
     {
-        if (await db.Sports.AnyAsync()) return;
-
-        logger.LogInformation("Seeding sports...");
-
         var sports = new List<Sport>
         {
             new() { Id = 1, SportCode = "BADMINTON",  SportName = "Cau long",        IsActive = true  },
@@ -351,7 +347,38 @@ public static class DbSeeder
             new() { Id = 5, SportCode = "BASKETBALL", SportName = "Bong ro",         IsActive = false },
         };
 
-        await db.Sports.AddRangeAsync(sports);
+        var existingSports = await db.Sports
+            .Select(sport => new { sport.Id, sport.SportCode })
+            .ToListAsync();
+        foreach (var existingSport in existingSports)
+        {
+            var seededSport = sports.SingleOrDefault(sport => sport.Id == existingSport.Id);
+            if (seededSport is not null &&
+                !string.Equals(seededSport.SportCode, existingSport.SportCode, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Sport ID {existingSport.Id} is already assigned to '{existingSport.SportCode}', " +
+                    $"but the database seeder requires '{seededSport.SportCode}'.");
+            }
+
+            var matchingSeededSport = sports.SingleOrDefault(sport =>
+                string.Equals(sport.SportCode, existingSport.SportCode, StringComparison.OrdinalIgnoreCase));
+            if (matchingSeededSport is not null && matchingSeededSport.Id != existingSport.Id)
+            {
+                throw new InvalidOperationException(
+                    $"Sport '{existingSport.SportCode}' has ID {existingSport.Id}, " +
+                    $"but the database seeder requires ID {matchingSeededSport.Id}.");
+            }
+        }
+
+        var existingSportIds = existingSports.Select(sport => sport.Id).ToHashSet();
+        var missingSports = sports
+            .Where(sport => !existingSportIds.Contains(sport.Id))
+            .ToList();
+        if (missingSports.Count == 0) return;
+
+        logger.LogInformation("Seeding {SportCount} missing sports...", missingSports.Count);
+        await db.Sports.AddRangeAsync(missingSports);
         await SaveChangesWithIdentityInsertAsync(db, "Sports");
     }
 

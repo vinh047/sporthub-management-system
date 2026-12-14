@@ -17,6 +17,7 @@ import ForgotPasswordPage from './page/auth/ForgotPasswordPage';
 
 // Player layout and pages
 import PlayerLayout from './layouts/PlayerLayout';
+import PlayerProfileLayout from './layouts/PlayerProfileLayout';
 import BookingPage from './page/user/BookingPage';
 import ChangePasswordPage from './page/user/ChangePasswordPage';
 import MyBookingsPage from './page/user/MyBookingsPage';
@@ -113,9 +114,11 @@ function App() {
           <Route path="my-bookings" element={<MyBookingsPage />} />
 
           {/* Player Profile */}
-          <Route path="profile" element={<ProfilePage />} />
-          <Route path="profile/skills" element={<PlayerSkillsPage />} />
-          <Route path="profile/security" element={<ChangePasswordPage />} />
+          <Route path="profile" element={<PlayerProfileLayout />}>
+            <Route index element={<ProfilePage />} />
+            <Route path="skills" element={<PlayerSkillsPage />} />
+            <Route path="security" element={<ChangePasswordPage />} />
+          </Route>
 
           {/* Vouchers */}
           <Route path="vouchers" element={<VouchersPage />} />

@@ -108,20 +108,23 @@ export default function UserMenu() {
         aria-expanded={isOpen}
         aria-label="Mở menu tài khoản"
       >
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-gray-200 text-gray-700 xl:hidden">
+          <UserRound size={20} aria-hidden="true" />
+        </span>
         {avatarSrc && !avatarLoadFailed ? (
           <img
             src={avatarSrc}
             alt="Avatar"
-            className="h-10 w-10 shrink-0 rounded-full border border-gray-200 object-cover"
+            className="hidden h-10 w-10 shrink-0 rounded-full border border-gray-200 object-cover xl:block"
             onError={() => setAvatarLoadFailed(true)}
           />
         ) : (
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-red-600 to-red-800 text-sm font-bold text-white">
+          <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-red-600 to-red-800 text-sm font-bold text-white xl:grid">
             {initials(user.fullName)}
           </span>
         )}
 
-        <span className="hidden text-left leading-tight md:block">
+        <span className="hidden text-left leading-tight xl:block">
           <span className="block max-w-[150px] truncate text-sm font-semibold text-gray-900">
             {user.fullName}
           </span>
@@ -130,7 +133,7 @@ export default function UserMenu() {
 
         <ChevronDown
           size={16}
-          className={`hidden text-gray-500 transition md:block ${isOpen ? 'rotate-180' : ''}`}
+          className={`hidden text-gray-500 transition xl:block ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 

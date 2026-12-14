@@ -58,13 +58,7 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <p className="text-sm font-medium uppercase text-red-600">Bảo mật tài khoản</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-900">Đổi mật khẩu</h1>
-        <p className="mt-2 text-sm text-gray-500">Thay đổi mật khẩu để bảo vệ tài khoản của bạn.</p>
-      </div>
-
+    <div className="space-y-6">
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div className="flex items-center gap-4 border-b border-gray-100 pb-5">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-red-50 text-red-600 sm:h-14 sm:w-14">

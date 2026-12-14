@@ -255,13 +255,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <p className="text-sm font-medium uppercase text-red-600">Tài khoản người chơi</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-900">Hồ sơ cá nhân</h1>
-        <p className="mt-2 text-sm text-gray-500">Quản lý thông tin cá nhân và thông tin liên hệ của bạn.</p>
-      </div>
-
+    <div className="space-y-6">
       {profileLoading && <LoadingState label="Đang tải hồ sơ..." />}
       {loadError && (
         <ErrorState
