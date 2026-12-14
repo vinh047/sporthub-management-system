@@ -105,7 +105,7 @@ export default function MaintenancePage() {
       const result = await facilityApi.lockCourt(request);
       const affected = result.affectedBookings?.length ?? 0;
       toast.success(affected > 0
-        ? `Đã khóa sân. Có ${affected} đơn bị ảnh hưởng, hãy liên hệ khách để dời sân hoặc hoàn tiền.`
+        ? `Đã khóa sân. ${affected} đơn bị ảnh hưởng đã được tự động hủy, hoàn 100% tiền và gửi thông báo cho khách.`
         : 'Đã tạo lịch khóa sân bảo trì.');
       setPreview(null);
       setReason('');
@@ -311,7 +311,7 @@ export default function MaintenancePage() {
                 <p role="alert" className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                   <ShieldAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Có <strong>{preview.result.affectedBookings.length}</strong> đơn bị ảnh hưởng. Sau khi khóa, hãy liên hệ khách để dời sân hoặc hoàn tiền.
+                    Có <strong>{preview.result.affectedBookings.length}</strong> đơn bị ảnh hưởng. Khi xác nhận khóa, các đơn này sẽ được <strong>tự động hủy, hoàn 100% số tiền đã thanh toán</strong> và gửi thông báo cho khách.
                   </span>
                 </p>
                 <div className="scroll-x -mx-1 overflow-x-auto px-1">

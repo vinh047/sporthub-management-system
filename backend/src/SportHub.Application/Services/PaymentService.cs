@@ -406,8 +406,9 @@ public class PaymentService(
             return MapPaymentStatus(booking);
         }
 
-        if (string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
-            payment.ProviderTransactionDate is null)
+        if (!SimulateRefund &&
+            (string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
+             payment.ProviderTransactionDate is null))
         {
             cancellation.RefundStatus = RefundStatus.Failed;
             cancellation.RefundFailureReason = "Thiếu dữ liệu giao dịch VNPay cần thiết để gửi yêu cầu hoàn.";

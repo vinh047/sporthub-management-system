@@ -41,7 +41,14 @@ import { useCourtStatus } from '../../hooks/useSignalR';
 import type { CourtSlotUpdate } from '../../hooks/useSignalR';
 import { useAuthStore } from '../../store/authStore';
 
-const todayString = () => new Date().toLocaleDateString('sv-SE');
+const nowDateTime = () => {
+  const now = new Date();
+  return {
+    date: now.toLocaleDateString('sv-SE'),
+    time: now.toLocaleTimeString('sv-SE', { hour12: false }),
+  };
+};
+const todayString = () => nowDateTime().date;
 const hhmm = (time: string) => time.slice(0, 5);
 const toLocalTime = (iso: string) =>
   new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleTimeString('vi-VN', {
@@ -58,6 +65,7 @@ export default function PosPage() {
   const [courtOptions, setCourtOptions] = useState<CourtAvailability[]>([]);
   const [courtId, setCourtId] = useState<number | null>(null);
   const [playDate, setPlayDate] = useState(todayString);
+  const [now, setNow] = useState(nowDateTime);
   const [slotIds, setSlotIds] = useState<number[]>([]);
   const [viewMode, setViewMode] = useState<'buttons' | 'matrix'>('matrix');
 
@@ -225,7 +233,32 @@ export default function PosPage() {
     setSlotIds((prev) => (prev.includes(id) ? prev.filter((slot) => slot !== id) : [...prev, id]));
   };
 
-  const isSlotInPast = useCallback((_slot: SlotAvailability) => playDate < todayString(), [playDate]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(nowDateTime()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const isSlotInPast = useCallback(
+    (slot: SlotAvailability) =>
+      playDate < now.date || (playDate === now.date && slot.startTime <= now.time),
+    [now, playDate],
+  );
+
+  // Khi thời gian trôi qua, tự bỏ chọn các khung giờ đã bắt đầu.
+  useEffect(() => {
+    const slots = selectedCourt?.slots ?? [];
+    setSlotIds((prev) => {
+      const next = prev.filter((id) => {
+        const detail = slots.find((slot) => slot.timeSlotId === id);
+        return detail ? !isSlotInPast(detail) : true;
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [isSlotInPast, selectedCourt]);
+
+  useEffect(() => {
+    setNow(nowDateTime());
+  }, [playDate, facilityId, sportId]);
 
   const handleMatrixToggleSlot = (court: CourtAvailability, slot: SlotAvailability) => {
     setPosErrors((prev) => ({ ...prev, slots: '', courtId: '' }));
@@ -266,9 +299,17 @@ export default function PosPage() {
   const validatePosForm = (): boolean => {
     const errs: Record<string, string> = {};
     if (!courtId) errs.courtId = 'Vui lòng chọn sân con cần bán.';
+    const current = nowDateTime();
     if (slotIds.length === 0) errs.slots = 'Vui lòng chọn ít nhất 1 khung giờ.';
     else if (slotIds.length > 17) errs.slots = 'Tối đa 17 khung giờ trong một đơn.';
-    if (playDate < todayString()) errs.playDate = 'Không thể tạo đơn cho ngày trong quá khứ.';
+    else if (
+      chosenSlotDetails.some(
+        (slot) => playDate < current.date || (playDate === current.date && slot.startTime <= current.time),
+      )
+    ) {
+      errs.slots = 'Có khung giờ đã qua, vui lòng chọn lại khung giờ sắp tới.';
+    }
+    if (playDate < current.date) errs.playDate = 'Không thể tạo đơn cho ngày trong quá khứ.';
 
     const trimmedName = guestName.trim();
     if (!trimmedName || trimmedName.length < 2) errs.guestName = 'Nhập tên khách (tối thiểu 2 ký tự).';

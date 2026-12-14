@@ -115,8 +115,13 @@ public class FacilityRepository(SportHubDbContext context)
             m.CourtId == courtId && m.MaintenanceDate == date &&
             m.StartTime < end && start < m.EndTime);
 
-    public Task AddMaintenanceAsync(CourtMaintenance maintenance)
-        => _context.CourtMaintenances.AddAsync(maintenance).AsTask();
+    public async Task AddMaintenanceAsync(CourtMaintenance maintenance)
+    {
+        await _context.CourtMaintenances.AddAsync(maintenance);
+        // FK CreatedById là shadow property theo quy ước của navigation CreatedBy; phải đồng bộ với CreatedByUserId
+        // nếu không SaveChanges sẽ vi phạm FK_CourtMaintenances_Users_CreatedById (giá trị mặc định 0).
+        _context.Entry(maintenance).Property<int>("CreatedById").CurrentValue = maintenance.CreatedByUserId;
+    }
 
     public Task<CourtMaintenance?> GetMaintenanceByIdAsync(int maintenanceId)
         => _context.CourtMaintenances

@@ -91,6 +91,17 @@ public class PosService(
             slots.Add(slot);
         }
 
+        // Không bán khung giờ đã bắt đầu trong ngày hôm nay (giờ Việt Nam).
+        if (request.PlayDate == VietnamTime.Today)
+        {
+            var currentTime = TimeOnly.FromDateTime(VietnamTime.Now);
+            var startedSlots = slots.Where(slot => slot.StartTime <= currentTime).ToList();
+            if (startedSlots.Count > 0)
+                throw new ValidationException([
+                    $"Khung giờ {string.Join(", ", startedSlots.Select(slot => $"{slot.StartTime:HH\\:mm}–{slot.EndTime:HH\\:mm}"))} đã qua, vui lòng chọn khung giờ sắp tới."
+                ]);
+        }
+
         var prices = await pricing.GetSlotPricesAsync(court.Id, request.PlayDate);
         if (slots.Any(slot => !prices.ContainsKey(slot.Id)))
             throw new ValidationException(["Không tìm thấy giá cho một hoặc nhiều khung giờ đã chọn."]);
