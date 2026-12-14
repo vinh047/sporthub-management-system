@@ -11,7 +11,7 @@ import { utcMillis } from '../../utils/dateTime';
 
 const statusLabels: Record<string, { label: string; className: string }> = {
   Held: { label: 'Chờ thanh toán', className: 'bg-yellow-100 text-yellow-900' },
-  Confirmed: { label: 'Đã xác nhận', className: 'bg-green-100 text-green-900' },
+  Confirmed: { label: 'Đã thanh toán', className: 'bg-green-100 text-green-900' },
   Cancelled: { label: 'Đã hủy', className: 'bg-gray-100 text-gray-700' },
   Completed: { label: 'Đã hoàn thành', className: 'bg-blue-100 text-blue-900' },
   NoShow: { label: 'Không đến', className: 'bg-red-100 text-red-900' },
@@ -24,7 +24,7 @@ const formatDate = (date: string) => {
 
 const paymentStatusLabels: Record<string, string> = {
   Pending: 'Đang chờ xử lý',
-  Confirmed: 'Đã xác nhận',
+  Confirmed: 'Đã thanh toán',
   Failed: 'Thất bại',
   Refunded: 'Đã hoàn tiền',
 };

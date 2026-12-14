@@ -294,8 +294,8 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
       const appliedVoucher = registerVouchers.find((voucher) => voucher.userVoucherId === registerVoucherId);
       toast.success(
         appliedVoucher
-          ? `${res.message ?? 'Đăng ký đội thành công!'} Đã áp dụng voucher ${appliedVoucher.promoCode}, giảm ${appliedVoucher.discountAmount.toLocaleString('vi-VN')} đ.`
-          : res.message ?? 'Đăng ký đội thành công!',
+          ? `${res.message ?? 'Đăng ký đội thành công!'} Đã áp dụng voucher ${appliedVoucher.promoCode}, giảm ${appliedVoucher.discountAmount.toLocaleString('vi-VN')} đ. Vui lòng thanh toán trong 10 phút để giữ suất.`
+          : `${res.message ?? 'Đăng ký đội thành công!'} Vui lòng thanh toán trong 10 phút để giữ suất.`,
       );
       setRegisterModalOpen(false);
       navigate('/player/tournaments?tab=mine');

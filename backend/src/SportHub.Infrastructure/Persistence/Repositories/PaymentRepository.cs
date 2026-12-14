@@ -16,6 +16,12 @@ public class PaymentRepository(SportHubDbContext context)
             .ThenByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
             .FirstOrDefaultAsync();
 
+    public async Task<List<PaymentTransaction>> GetPaymentsForTournamentTeamAsync(int teamId)
+        => await _dbSet
+            .Where(t => t.TournamentTeamId == teamId && t.TransactionType == PaymentTransactionType.Payment)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+
     public async Task<PaymentMethod?> GetMethodByCodeAsync(string methodCode)
         => await _context.PaymentMethods
             .FirstOrDefaultAsync(method => method.MethodCode == methodCode && method.IsActive);

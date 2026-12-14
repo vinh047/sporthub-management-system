@@ -6,6 +6,7 @@ import type { TournamentDetailDto, TournamentTeamDto } from '../../api/tournamen
 import { promotionApi } from '../../api/promotionApi';
 import type { EligibleVoucher } from '../../api/promotionApi';
 import { getErrorMessage } from '../../api/errors';
+import { utcMillis } from '../../utils/dateTime';
 
 interface Props {
   tournament: TournamentDetailDto;
@@ -45,7 +46,7 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
   const pending = status === 'Pending';
   const free = (tournament.entryFee === 0 || payment?.paidByVoucher === true) && (!payment || payment.paidByVoucher);
   const eligible = ['OpenReg', 'DrawCompleted', 'InProgress'].includes(tournament.status)
-    && team.status !== 'Disqualified' && team.status !== 'Withdrawn';
+    && team.status !== 'Disqualified' && team.status !== 'Withdrawn' && team.status !== 'Expired';
   const payable = !status || status === 'Pending' || status === 'Failed';
   // Voucher tốt nhất được chọn sẵn (giống Social); nếu người dùng bỏ chọn thì backend vẫn tự áp voucher tốt nhất.
   const selectedVoucher = vouchers.find((voucher) => voucher.userVoucherId === selectedVoucherId) ?? null;
@@ -73,6 +74,17 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
         <p className="text-green-700">
           Đã tự động áp dụng voucher <strong>{selectedVoucher.promoCode}</strong>: giảm {selectedVoucher.discountAmount.toLocaleString('vi-VN')} đ
           {' '}· còn thanh toán {(tournament.entryFee - selectedVoucher.discountAmount).toLocaleString('vi-VN')} đ
+        </p>
+      )}
+      {eligible && team.status === 'Registered' && team.holdExpiresAt && (
+        <p className="rounded-control bg-amber-50 p-2 text-xs text-amber-900">
+          Suất đăng ký được giữ đến <strong>{new Date(utcMillis(team.holdExpiresAt)).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}</strong>.
+          Quá hạn chưa thanh toán, hệ thống sẽ tự động hủy đăng ký và nhả suất cho đội khác.
+        </p>
+      )}
+      {team.status === 'Expired' && (
+        <p role="alert" className="rounded-control bg-red-50 p-2 text-xs text-red-700">
+          Đăng ký đã hết hạn thanh toán và tự động hủy. Bạn có thể đăng ký lại nếu giải còn nhận đội.
         </p>
       )}
       {pending && <p className="text-muted">Hệ thống đang chờ xác nhận thanh toán. Nếu đã trả tiền, hãy kiểm tra trạng thái; nếu chưa, bạn có thể tiếp tục giao dịch còn hạn. Giao dịch hết hạn cần được đối soát.</p>}

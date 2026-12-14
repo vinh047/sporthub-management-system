@@ -21,6 +21,7 @@ export interface TournamentTeamDto {
   athletes: TournamentAthleteDto[];
   discountAmount?: number;
   userVoucherId?: number | null;
+  holdExpiresAt?: string | null;
 }
 
 export interface TournamentMatchDto {
@@ -187,5 +188,5 @@ export const tournamentApi = {
   cancelTeam: (tournamentId: number, teamId: number) =>
     axiosInstance
       .post<ApiResponse<TournamentTeamCancelQuote>>(`/tournaments/${tournamentId}/teams/${teamId}/cancel`)
-      .then((res) => res.data),
+      .then((res) => res.data.data!),
 };

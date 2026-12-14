@@ -342,11 +342,11 @@ public static class DbSeeder
     {
         var sports = new List<Sport>
         {
-            new() { Id = 1, SportCode = "BADMINTON",  SportName = "Cau long",        IsActive = true  },
+            new() { Id = 1, SportCode = "BADMINTON",  SportName = "Cầu lông",        IsActive = true  },
             new() { Id = 2, SportCode = "PICKLEBALL", SportName = "Pickleball",      IsActive = true  },
-            new() { Id = 3, SportCode = "FOOTBALL5",  SportName = "Bong da 5 nguoi", IsActive = true  },
+            new() { Id = 3, SportCode = "FOOTBALL5",  SportName = "Bóng đá 5 người", IsActive = true  },
             new() { Id = 4, SportCode = "TENNIS",     SportName = "Tennis",          IsActive = true  },
-            new() { Id = 5, SportCode = "BASKETBALL", SportName = "Bong ro",         IsActive = false },
+            new() { Id = 5, SportCode = "BASKETBALL", SportName = "Bóng rổ",         IsActive = false },
         };
 
         var existingSports = await db.Sports
@@ -398,7 +398,7 @@ public static class DbSeeder
             new()
             {
                 Id        = 1,
-                Name      = "SportHub Quan 7",
+                Name      = "SportHub Quận 7",
                 Address   = "123 Nguyen Thi Thap, Phuong Tan Phu, Quan 7, TP.HCM",
                 Hotline   = "028 1234 5678",
                 OpenTime  = new TimeOnly(6, 0),
@@ -408,7 +408,7 @@ public static class DbSeeder
             new()
             {
                 Id        = 2,
-                Name      = "SportHub Binh Thanh",
+                Name      = "SportHub Bình Thạnh",
                 Address   = "456 Xo Viet Nghe Tinh, Phuong 26, Binh Thanh, TP.HCM",
                 Hotline   = "028 8765 4321",
                 OpenTime  = new TimeOnly(5, 30),
@@ -1169,12 +1169,14 @@ public static class DbSeeder
     [
         "TV1-DEMO-TOURNAMENT",
         "SportHub Badminton Open 2026",
-        "Pickleball Masters Cup 2026"
+        "Pickleball Masters Cup 2026",
+        "SportHub Badminton Open Mùa Đông 2026"
     ];
 
     private const string FinishedBadmintonName = "SportHub Badminton Championship 2026";
     private const string FinishedPickleballName = "SportHub Pickleball League 2026";
-    private const string OpenBadmintonName = "SportHub Badminton Open Mùa Đông 2026";
+    // Giải đang mở đăng ký: Tennis đơn (mỗi đội/người tham gia chỉ cần 1 vận động viên).
+    private const string OpenTennisName = "SportHub Tennis Open Mùa Đông 2026";
 
     private static readonly string[] DemoPlayerPhones =
     [
@@ -1401,8 +1403,10 @@ public static class DbSeeder
         IReadOnlyList<string> teamNames,
         IReadOnlyList<User> players,
         bool approved,
-        DateTime registrationDate)
+        DateTime registrationDate,
+        int athletesPerTeam = 2)
     {
+        athletesPerTeam = Math.Clamp(athletesPerTeam, 1, 2);
         var teams = new List<TournamentTeam>();
         for (var i = 0; i < teamNames.Count; i++)
         {
@@ -1414,11 +1418,20 @@ public static class DbSeeder
                 Status = approved ? "Approved" : "Registered",
                 RegistrationDate = registrationDate.AddHours(-i)
             };
-            var first = players[(i * 2) % players.Count];
-            var second = players[(i * 2 + 1) % players.Count];
-            team.Athletes.Add(new TournamentAthlete { UserId = first.Id, IsCaptain = true });
-            if (second.Id != first.Id)
-                team.Athletes.Add(new TournamentAthlete { UserId = second.Id, IsCaptain = false });
+            if (athletesPerTeam == 1)
+            {
+                // Môn đơn: mỗi người tham gia là 1 "đội" với duy nhất 1 vận động viên.
+                var solo = players[i % players.Count];
+                team.Athletes.Add(new TournamentAthlete { UserId = solo.Id, IsCaptain = true });
+            }
+            else
+            {
+                var first = players[(i * 2) % players.Count];
+                var second = players[(i * 2 + 1) % players.Count];
+                team.Athletes.Add(new TournamentAthlete { UserId = first.Id, IsCaptain = true });
+                if (second.Id != first.Id)
+                    team.Athletes.Add(new TournamentAthlete { UserId = second.Id, IsCaptain = false });
+            }
             teams.Add(team);
         }
         await db.TournamentTeams.AddRangeAsync(teams);
@@ -1698,7 +1711,7 @@ public static class DbSeeder
         int paymentMethodId,
         int recorderId)
     {
-        if (await db.Tournaments.AnyAsync(tournament => tournament.Name == OpenBadmintonName)) return;
+        if (await db.Tournaments.AnyAsync(tournament => tournament.Name == OpenTennisName)) return;
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var startDate = today.AddDays(14);
@@ -1706,16 +1719,17 @@ public static class DbSeeder
         var registrationDeadline = DateTime.UtcNow.AddDays(10);
         var tournament = new Tournament
         {
-            FacilityId = 1,
-            SportId = 1,
-            Name = OpenBadmintonName,
+            // Tennis đơn tại SportHub Bình Thạnh (sân Tennis 13–14): mỗi người tham gia là 1 đội 1 vận động viên.
+            FacilityId = 2,
+            SportId = 4,
+            Name = OpenTennisName,
             TournamentType = "SingleElimination",
             RegistrationDeadline = registrationDeadline,
             StartDate = startDate,
             EndDate = endDate,
             MaxTeams = 8,
             EntryFee = 200_000m,
-            PrizeDescription = "Giải Nhất: 5.000.000đ + Cúp vàng | Giải Nhì: 2.500.000đ | Đồng Giải Ba: 1.000.000đ. Điều lệ: Đấu loại trực tiếp best-of-3, mỗi set 21 điểm, điểm uy tín đội trưởng >= 60.",
+            PrizeDescription = "Giải Nhất: 5.000.000đ + Cúp vàng | Giải Nhì: 2.500.000đ | Đồng Giải Ba: 1.000.000đ. Điều lệ: Tennis đơn (1 người tham gia/đội), đấu loại trực tiếp best-of-3, mỗi set 21 điểm, điểm uy tín đội trưởng >= 60.",
             Status = "OpenReg",
             CreatedByStaffId = recorderId,
             CreatedAt = DateTime.UtcNow.AddDays(-2),
@@ -1726,12 +1740,13 @@ public static class DbSeeder
 
         var teamNames = new[]
         {
-            "Thunder Smash Q7", "Golden Shuttle", "Saigon Smashers", "District 7 Aces"
+            "Tennis Ace Quận 7", "Sài Gòn Baseline", "Bình Thạnh Forehand", "Mùa Đông Volley"
         };
-        var players = SlicePlayers(allPlayers, 2, 8);
-        var teams = await CreateTeamsAsync(db, tournament, teamNames, players, approved: true, DateTime.UtcNow.AddDays(-1));
+        var players = SlicePlayers(allPlayers, 2, 4);
+        var teams = await CreateTeamsAsync(db, tournament, teamNames, players, approved: true,
+            DateTime.UtcNow.AddDays(-1), athletesPerTeam: 1);
         await AddConfirmedTeamPaymentsAsync(db, tournament, teams, paymentMethodId, recorderId, "TNOP");
-        logger.LogInformation("Seeded open-registration tournament '{Name}' with {TeamCount} approved teams.",
+        logger.LogInformation("Seeded open-registration tennis singles tournament '{Name}' with {TeamCount} approved teams (1 athlete each).",
             tournament.Name, teams.Count);
     }
 

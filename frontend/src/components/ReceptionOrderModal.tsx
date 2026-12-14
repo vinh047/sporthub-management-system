@@ -47,7 +47,7 @@ const toDateTime = (iso: string | null) =>
 
 const STATUS_LABEL: Record<string, string> = {
   Held: 'Đang giữ chỗ (Chờ thu tiền)',
-  Confirmed: 'Đã xác nhận',
+  Confirmed: 'Đã thanh toán',
   Completed: 'Đã Check-out (Hoàn tất)',
   NoShow: 'Vắng mặt',
   Cancelled: 'Đã hủy',

@@ -21,7 +21,7 @@ const formatDate = (value: string) => {
 };
 const bookingStatusLabels: Record<string, string> = {
   Held: 'Đang giữ chỗ',
-  Confirmed: 'Đã xác nhận',
+  Confirmed: 'Đã thanh toán',
   CheckedIn: 'Đã check-in',
   Completed: 'Hoàn thành',
 };

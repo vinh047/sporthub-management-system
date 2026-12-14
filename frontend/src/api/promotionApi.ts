@@ -77,8 +77,13 @@ export const promotionApi = {
     requestData(axiosInstance.get<ApiResponse<EligibleVoucher[]>>('/promotion/eligible', { params: { bookingId } })),
   getEligibleForAmount: (orderAmount: number, isOffPeak = false) =>
     requestData(axiosInstance.post<ApiResponse<EligibleVoucher[]>>('/promotion/eligible-amount', { orderAmount, isOffPeak })),
-  autoApplyBest: (bookingId: number) =>
-    requestData(axiosInstance.post<ApiResponse<PromotionDiscount | null>>('/promotion/auto-apply', { bookingId })),
+  autoApplyBest: async (bookingId: number): Promise<PromotionDiscount | null> => {
+    const response = (await axiosInstance.post<ApiResponse<PromotionDiscount | null>>('/promotion/auto-apply', { bookingId })).data;
+    if (!response.success) {
+      throw new Error(response.message || response.errors?.join(' ') || 'Không thể tự động áp dụng voucher.');
+    }
+    return response.data ?? null;
+  },
   claim: (promotionId: number) =>
     requestData(axiosInstance.post<ApiResponse<UserVoucher>>(`/promotion/${promotionId}/claim`)),
   applyCode: (body: { bookingId: number; promoCode: string }) =>

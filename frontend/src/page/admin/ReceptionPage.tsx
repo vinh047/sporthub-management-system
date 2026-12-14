@@ -31,7 +31,7 @@ const toLocalTime = (iso: string) =>
 
 const STATUS_TEXT: Record<string, string> = {
   Held: 'Chờ thu tiền',
-  Confirmed: 'Đã xác nhận',
+  Confirmed: 'Đã thanh toán',
   Completed: 'Đã Check-out',
   NoShow: 'Vắng mặt',
   Cancelled: 'Đã hủy',

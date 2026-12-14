@@ -116,12 +116,48 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
     }
 
     public async Task<IEnumerable<UserVoucherResponse>> GetWalletAsync(int userId)
-        => (await uow.Promotions.GetUserVouchersAsync(userId)).Select(ToVoucherResponse);
+    {
+        await EnsurePublicVouchersAsync(userId);
+        return (await uow.Promotions.GetUserVouchersAsync(userId)).Select(ToVoucherResponse);
+    }
+
+    /// <summary>
+    /// Tự động nhận các chương trình công khai đang hoạt động vào ví của người chơi
+    /// (trừ voucher hệ thống tặng qua CRM). Idempotent, chạy khi xem ví hoặc tính voucher áp dụng.
+    /// </summary>
+    private async Task EnsurePublicVouchersAsync(int userId)
+    {
+        var now = DateTime.UtcNow;
+        var promotions = (await uow.Promotions.GetAllOrderedAsync())
+            .Where(p => p.IsActive && p.StartDate <= now && p.EndDate >= now &&
+                        !VoucherReasons.SystemAssignedPromoCodes.Contains(p.PromoCode));
+        var added = false;
+        foreach (var promotion in promotions)
+        {
+            if (await uow.Promotions.HasVoucherAsync(promotion.Id, userId))
+                continue;
+            if (promotion.UsageLimitTotal is int limit &&
+                await uow.Promotions.CountUsedAsync(promotion.Id) >= limit)
+                continue;
+
+            await uow.Promotions.AddVoucherAsync(new UserVoucher
+            {
+                UserId = userId,
+                PromotionId = promotion.Id,
+                AssignedReason = VoucherReasons.SelfClaim,
+                CreatedAt = now
+            });
+            added = true;
+        }
+        if (added)
+            await uow.SaveChangesAsync();
+    }
 
     public async Task<IReadOnlyList<EligibleVoucherResponse>> GetEligibleBookingVouchersAsync(
         int bookingId, int userId)
     {
         var booking = await LoadBookingForVoucherAsync(bookingId, userId);
+        await EnsurePublicVouchersAsync(userId);
         var now = DateTime.UtcNow;
         var tierDiscount = GetTierDiscount(booking);
         var isOffPeak = IsOffPeak(booking);
@@ -171,6 +207,7 @@ public class PromotionService(IUnitOfWork uow) : IPromotionService
         if (orderAmount <= 0)
             throw new ValidationException(["Giá trị đơn hàng phải lớn hơn 0."]);
 
+        await EnsurePublicVouchersAsync(userId);
         var now = DateTime.UtcNow;
         var result = new List<EligibleVoucherResponse>();
         foreach (var voucher in await uow.Promotions.GetUserVouchersAsync(userId))

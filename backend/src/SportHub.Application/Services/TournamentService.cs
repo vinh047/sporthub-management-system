@@ -15,7 +15,8 @@ namespace SportHub.Application.Services;
 public class TournamentService(
     IUnitOfWork uow,
     IPromotionService? promotions = null,
-    INotificationService? notificationService = null) : ITournamentService
+    INotificationService? notificationService = null,
+    ITournamentHoldService? holdService = null) : ITournamentService
 {
     public const string WithdrawnStatus = "Withdrawn";
     private const int FullRefundDaysBeforeStart = 7;
@@ -169,7 +170,7 @@ public class TournamentService(
             return ToDto(tournament);
         if (!AllowedTransitions.TryGetValue(tournament.Status, out var nextStatuses) || !nextStatuses.Contains(cleanStatus))
             throw new ConflictException($"Không thể chuyển giải đấu từ '{tournament.Status}' sang '{cleanStatus}'.");
-        if (cleanStatus == "Draft" && tournament.Teams.Any(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus))
+        if (cleanStatus == "Draft" && tournament.Teams.Any(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus && t.Status != TournamentHoldPolicy.ExpiredStatus))
             throw new ConflictException("Giải đã có đội đăng ký, không thể chuyển về Draft.");
 
         if (!isAdmin)
@@ -228,6 +229,10 @@ public class TournamentService(
         if (validationErrors.Count > 0)
             throw new ValidationException(validationErrors);
 
+        // Nhả các suất giữ chỗ đã quá hạn thanh toán trước khi kiểm tra số đội tối đa.
+        if (holdService is not null)
+            await holdService.ExpireOverdueAsync(tournamentId);
+
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
@@ -240,7 +245,9 @@ public class TournamentService(
             if (DateTime.UtcNow > tournament.RegistrationDeadline)
                 throw new ValidationException(["Đã quá hạn đăng ký tham gia giải đấu."]);
 
-            var activeTeams = tournament.Teams.Where(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus).ToList();
+            var activeTeams = tournament.Teams
+                .Where(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus && t.Status != TournamentHoldPolicy.ExpiredStatus)
+                .ToList();
             if (activeTeams.Count >= tournament.MaxTeams)
                 throw new ConflictException("Giải đấu đã đủ số lượng đội tối đa.");
 
@@ -445,7 +452,9 @@ public class TournamentService(
         var daysUntilStart = tournament.StartDate.DayNumber - VietnamTime.Today.DayNumber;
 
         string? reason = null;
-        if (team.Status == WithdrawnStatus)
+        if (team.Status == TournamentHoldPolicy.ExpiredStatus)
+            reason = "Đăng ký đã hết hạn thanh toán (10 phút giữ chỗ) và tự động hủy.";
+        else if (team.Status == WithdrawnStatus)
             reason = "Đội đã rút khỏi giải đấu trước đó.";
         else if (team.Status == "Disqualified")
             reason = "Đội đã bị loại khỏi giải đấu.";
@@ -541,12 +550,19 @@ public class TournamentService(
             // Legacy registrations were approved before payment. Present approval
             // from the recorded payment without modifying historical rows on a GET.
             var paidByVoucher = team.UserVoucherId is not null && team.DiscountAmount >= tournament.EntryFee;
-            var payment = team.Status == "Approved" && !paidByVoucher
+            var needsPaymentLookup = (team.Status == "Approved" && !paidByVoucher) || team.Status == "Registered";
+            var payment = needsPaymentLookup
                 ? await uow.Payments.GetLatestPaymentForTournamentTeamAsync(team.Id)
                 : null;
+            DateTime? holdExpiresAt = team.Status == TournamentHoldPolicy.ExpiredStatus
+                ? null
+                : payment?.Status == Domain.Enums.PaymentStatus.Pending
+                    ? TournamentHoldPolicy.LinkExpiresAt(payment.CreatedAt)
+                    : TournamentHoldPolicy.HoldExpiresAt(team.RegistrationDate);
+            var withHold = team with { HoldExpiresAt = holdExpiresAt };
             teams.Add(team.Status == "Approved" && !paidByVoucher && payment?.Status != Domain.Enums.PaymentStatus.Confirmed
-                ? team with { Status = "Registered", SeedNumber = null }
-                : team);
+                ? withHold with { Status = "Registered", SeedNumber = null }
+                : withHold);
         }
         return detail with { Teams = teams };
     }
@@ -563,7 +579,7 @@ public class TournamentService(
         t.StartDate,
         t.EndDate,
         t.MaxTeams,
-        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus),
+        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus && team.Status != TournamentHoldPolicy.ExpiredStatus),
         t.EntryFee,
         t.PrizeDescription,
         t.Status,
@@ -583,7 +599,7 @@ public class TournamentService(
         t.StartDate,
         t.EndDate,
         t.MaxTeams,
-        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus),
+        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus && team.Status != TournamentHoldPolicy.ExpiredStatus),
         t.EntryFee,
         t.PrizeDescription,
         t.Status,

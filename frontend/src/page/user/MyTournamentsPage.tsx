@@ -120,6 +120,7 @@ export default function MyTournamentsPage({ embedded = false }: { embedded?: boo
           <option value="Approved">Đã duyệt</option>
           <option value="Disqualified">Đã bị loại</option>
           <option value="Withdrawn">Đã rút khỏi giải</option>
+          <option value="Expired">Hết hạn thanh toán</option>
           <option value="Finished">Đã kết thúc</option>
         </Select>
         <Button variant="outline" loading={loading} onClick={refresh}>Làm mới</Button>
@@ -147,7 +148,7 @@ export default function MyTournamentsPage({ embedded = false }: { embedded?: boo
               <section key={team.id} className="space-y-3 border-t border-border pt-4" aria-label={`Đội ${team.teamName}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="min-w-0 break-words font-semibold text-foreground">{team.teamName}</h3>
-                  <Badge variant={team.status === 'Approved' ? 'success' : team.status === 'Disqualified' ? 'error' : team.status === 'Withdrawn' ? 'neutral' : 'warning'}>
+                  <Badge variant={team.status === 'Approved' ? 'success' : team.status === 'Disqualified' ? 'error' : team.status === 'Withdrawn' || team.status === 'Expired' ? 'neutral' : 'warning'}>
                     {tournamentTeamStatusLabels[team.status] ?? team.status}
                   </Badge>
                 </div>

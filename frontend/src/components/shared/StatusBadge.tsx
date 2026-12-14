@@ -6,7 +6,7 @@ export type PaymentStatus = 'Unpaid' | 'Paid' | 'Failed' | 'Refunded';
 
 const bookingStatusInfo: Record<BookingStatus, { label: string; variant: BadgeVariant }> = {
   Held: { label: 'Chờ thanh toán', variant: 'warning' },
-  Confirmed: { label: 'Đã xác nhận', variant: 'success' },
+  Confirmed: { label: 'Đã thanh toán', variant: 'success' },
   Cancelled: { label: 'Đã hủy', variant: 'neutral' },
   Completed: { label: 'Hoàn thành', variant: 'info' },
   NoShow: { label: 'Không đến', variant: 'error' },

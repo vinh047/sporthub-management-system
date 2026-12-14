@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IPosService, PosService>();
         services.AddScoped<ITournamentService, TournamentService>();
         services.AddScoped<ITournamentBracketService, TournamentBracketService>();
+        services.AddScoped<ITournamentHoldService, TournamentHoldService>();
         services.AddScoped<IReputationService, ReputationService>();
         services.AddScoped<IBookingNoShowService, BookingNoShowService>();
         services.AddScoped<ILoyaltyService, LoyaltyService>();

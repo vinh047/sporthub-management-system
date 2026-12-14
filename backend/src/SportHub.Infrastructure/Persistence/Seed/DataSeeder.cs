@@ -210,7 +210,9 @@ public static class DataSeeder
             ("TOURNAMENT_TEAM_FORFEIT", "Đội bỏ thi trận đấu",
                 "Đội \"{TeamName}\" đã bỏ thi trận gặp \"{OpponentName}\" trong giải \"{TournamentName}\". Trận được xử thắng cho đối thủ và đội bị trừ {PenaltyPoints} điểm uy tín."),
             ("TOURNAMENT_TEAM_DISQUALIFIED", "Đội bị loại khỏi giải đấu",
-                "Đội \"{TeamName}\" đã bị loại khỏi giải \"{TournamentName}\"{ReasonText}. Các trận còn lại được xử thắng cho đối thủ và đội bị trừ {PenaltyPoints} điểm uy tín.")
+                "Đội \"{TeamName}\" đã bị loại khỏi giải \"{TournamentName}\"{ReasonText}. Các trận còn lại được xử thắng cho đối thủ và đội bị trừ {PenaltyPoints} điểm uy tín."),
+            ("TOURNAMENT_REGISTRATION_EXPIRED", "Hết hạn giữ chỗ đăng ký giải",
+                "Đội \"{TeamName}\" chưa hoàn tất lệ phí giải \"{TournamentName}\" trong 10 phút giữ chỗ nên đăng ký đã tự động hủy. Bạn có thể đăng ký lại nếu giải còn nhận đội.")
         };
 
         var existingCodes = await db.NotificationTemplates
