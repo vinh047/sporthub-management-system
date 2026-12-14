@@ -7,6 +7,9 @@ public static class VietnamTime
 
     public static DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZone);
 
+    public static DateTime GetNow(TimeProvider timeProvider)
+        => TimeZoneInfo.ConvertTimeFromUtc(timeProvider.GetUtcNow().UtcDateTime, TimeZone);
+
     public static DateOnly Today => DateOnly.FromDateTime(Now);
 
     private static TimeZoneInfo ResolveTimeZone()

@@ -16,9 +16,11 @@ public class CheckInService(
     ICourtStatusNotifier? courtStatusNotifier = null,
     INotificationService? notificationService = null,
     ILogger<CheckInService>? logger = null,
-    ILoyaltyService? loyaltyService = null) : ICheckInService
+    ILoyaltyService? loyaltyService = null,
+    TimeProvider? timeProvider = null) : ICheckInService
 {
     private readonly ILoyaltyService loyalty = loyaltyService ?? new LoyaltyService(uow);
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     private static DateOnly Today => VietnamTime.Today;
 
@@ -109,7 +111,7 @@ public class CheckInService(
         if (detail.PlayDate != Today)
             throw new ValidationException(["Chỉ check-in được đơn của ngày hôm nay."]);
         var opensAt = CheckInOpensAt(detail.PlayDate, detail.TimeSlot.StartTime);
-        if (VietnamTime.Now < opensAt)
+        if (VietnamTime.GetNow(clock) < opensAt)
             throw new ValidationException([
                 $"Chưa đến giờ Check-in. Khung giờ {detail.TimeSlot.StartTime:HH\\:mm} chỉ mở Check-in từ {opensAt:HH\\:mm} (trước giờ chơi {EarlyCheckInMinutes} phút)."
             ]);
@@ -176,7 +178,7 @@ public class CheckInService(
 
         var earliestStart = pendingDetails.Min(d => d.TimeSlot.StartTime);
         var opensAt = CheckInOpensAt(Today, earliestStart);
-        if (VietnamTime.Now < opensAt)
+        if (VietnamTime.GetNow(clock) < opensAt)
             throw new ValidationException([
                 $"Chưa đến giờ Check-in. Khung giờ {earliestStart:HH\\:mm} chỉ mở Check-in từ {opensAt:HH\\:mm} (trước giờ chơi {EarlyCheckInMinutes} phút)."
             ]);
@@ -427,7 +429,7 @@ public class CheckInService(
         if (booking.BookingStatus != BookingStatus.Confirmed)
             throw new ConflictException("Chỉ đánh dấu vắng mặt cho đơn đã xác nhận.");
         var finalEnd = booking.Details.Max(d => d.PlayDate.ToDateTime(d.TimeSlot.EndTime));
-        if (VietnamTime.Now < finalEnd)
+        if (VietnamTime.GetNow(clock) < finalEnd)
             throw new ConflictException("Chỉ đánh dấu vắng mặt sau khi khung giờ cuối cùng của đơn kết thúc.");
 
         var note = request.Note?.Trim();

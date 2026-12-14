@@ -127,9 +127,12 @@ public sealed class TournamentAndPosCheckInTests
         using var context = new SportHubDbContext(options);
         using var uow = new UnitOfWork(context);
         var pricingService = new PricingService(uow);
-        var posService = new PosService(uow, pricingService);
-        var checkInService = new CheckInService(uow);
         var today = VietnamTime.Today;
+        var simulatedLocalNow = today.ToDateTime(new TimeOnly(5, 45));
+        var timeProvider = new FixedTimeProvider(
+            new DateTimeOffset(simulatedLocalNow, VietnamTime.TimeZone.GetUtcOffset(simulatedLocalNow)).ToUniversalTime());
+        var posService = new PosService(uow, pricingService, timeProvider: timeProvider);
+        var checkInService = new CheckInService(uow, timeProvider: timeProvider);
 
         var posBooking = await posService.CreateBookingAsync(
             new PosBookingRequest(
@@ -167,6 +170,11 @@ public sealed class TournamentAndPosCheckInTests
         Assert.Equal("Khách POS Test", log.CustomerName);
         Assert.Equal("Manual", log.Channel);
         Assert.Equal("Staff Quan 7", log.StaffName);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
     private static async Task<DbContextOptions<SportHubDbContext>> CreateSeededInMemoryDbAsync()

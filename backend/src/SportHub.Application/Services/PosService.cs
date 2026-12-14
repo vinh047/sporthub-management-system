@@ -18,13 +18,15 @@ public class PosService(
     ICourtStatusNotifier? courtStatusNotifier = null,
     INotificationService? notificationService = null,
     ILogger<PosService>? logger = null,
-    ILoyaltyService? loyaltyService = null) : IPosService
+    ILoyaltyService? loyaltyService = null,
+    TimeProvider? timeProvider = null) : IPosService
 {
     private const int MaxSlotsPerBooking = 17;
     private const int MaxDaysAhead = 90;
     private static readonly string[] CounterPaymentMethodCodes = ["CASH", "QR_TRANSFER"];
 
     private readonly ILoyaltyService loyalty = loyaltyService ?? new LoyaltyService(uow);
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     public async Task<List<PosCustomerDto>> SearchCustomersAsync(string keyword)
     {
@@ -94,7 +96,7 @@ public class PosService(
         // Không bán khung giờ đã bắt đầu trong ngày hôm nay (giờ Việt Nam).
         if (request.PlayDate == VietnamTime.Today)
         {
-            var currentTime = TimeOnly.FromDateTime(VietnamTime.Now);
+            var currentTime = TimeOnly.FromDateTime(VietnamTime.GetNow(clock));
             var startedSlots = slots.Where(slot => slot.StartTime <= currentTime).ToList();
             if (startedSlots.Count > 0)
                 throw new ValidationException([
