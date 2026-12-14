@@ -1,16 +1,25 @@
 using System.Data;
+using System.Globalization;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Tournament;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
+using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Tournament;
+using SportHub.Domain.Enums;
 using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = null) : ITournamentService
+public class TournamentService(
+    IUnitOfWork uow,
+    IPromotionService? promotions = null,
+    INotificationService? notificationService = null) : ITournamentService
 {
+    public const string WithdrawnStatus = "Withdrawn";
+    private const int FullRefundDaysBeforeStart = 7;
+    private const int HalfRefundDaysBeforeStart = 3;
     private static readonly HashSet<string> ValidTypes = ["SingleElimination", "RoundRobin"];
     private static readonly HashSet<string> ValidStatuses = ["Draft", "OpenReg", "DrawCompleted", "InProgress", "Finished"];
     private static readonly HashSet<string> CreatableStatuses = ["Draft", "OpenReg"];
@@ -160,7 +169,7 @@ public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = 
             return ToDto(tournament);
         if (!AllowedTransitions.TryGetValue(tournament.Status, out var nextStatuses) || !nextStatuses.Contains(cleanStatus))
             throw new ConflictException($"Không thể chuyển giải đấu từ '{tournament.Status}' sang '{cleanStatus}'.");
-        if (cleanStatus == "Draft" && tournament.Teams.Any(t => t.Status != "Disqualified"))
+        if (cleanStatus == "Draft" && tournament.Teams.Any(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus))
             throw new ConflictException("Giải đã có đội đăng ký, không thể chuyển về Draft.");
 
         if (!isAdmin)
@@ -231,7 +240,7 @@ public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = 
             if (DateTime.UtcNow > tournament.RegistrationDeadline)
                 throw new ValidationException(["Đã quá hạn đăng ký tham gia giải đấu."]);
 
-            var activeTeams = tournament.Teams.Where(t => t.Status != "Disqualified").ToList();
+            var activeTeams = tournament.Teams.Where(t => t.Status != "Disqualified" && t.Status != WithdrawnStatus).ToList();
             if (activeTeams.Count >= tournament.MaxTeams)
                 throw new ConflictException("Giải đấu đã đủ số lượng đội tối đa.");
 
@@ -354,6 +363,165 @@ public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = 
         }
     }
 
+    public async Task<TournamentTeamCancelQuoteDto> GetTeamCancelQuoteAsync(
+        int tournamentId, int teamId, int currentUserId)
+    {
+        var (tournament, team) = await LoadTeamForCaptainAsync(tournamentId, teamId, currentUserId);
+        return await BuildCancelQuoteAsync(tournament, team);
+    }
+
+    public async Task<TournamentTeamCancelQuoteDto> CancelTeamAsync(
+        int tournamentId, int teamId, int currentUserId)
+    {
+        await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var (tournament, team) = await LoadTeamForCaptainAsync(tournamentId, teamId, currentUserId);
+            var quote = await BuildCancelQuoteAsync(tournament, team);
+            if (!quote.CanCancel)
+                throw new ConflictException(quote.CannotCancelReason ?? "Không thể rút đội khỏi giải đấu.");
+
+            var payment = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(team.Id);
+            team.Status = WithdrawnStatus;
+            team.SeedNumber = null;
+
+            if (quote.RefundAmount > 0 && payment is not null && payment.Status == PaymentStatus.Confirmed)
+            {
+                var existingRefund = await uow.Payments.GetRefundForPaymentAsync(payment.Id);
+                if (existingRefund is null)
+                {
+                    // [SANDBOX] Hoàn lệ phí giải đấu được giả lập thanh toán thành công ngay (chưa gọi VNPay refund thật).
+                    var refund = new PaymentTransaction
+                    {
+                        TournamentTeamId = team.Id,
+                        PaymentMethodId = payment.PaymentMethodId,
+                        Amount = quote.RefundAmount,
+                        ReferenceCode = $"RFT{Guid.NewGuid():N}"[..26],
+                        Status = PaymentStatus.Refunded,
+                        TransactionType = PaymentTransactionType.Refund,
+                        RelatedTransactionId = payment.Id,
+                        ProviderTransactionId = "SIMULATED-TOURNAMENT-REFUND",
+                        ProviderTransactionDate = payment.ProviderTransactionDate ?? DateTime.UtcNow,
+                        ProcessedAt = DateTime.UtcNow
+                    };
+                    await uow.Payments.AddAsync(refund);
+                }
+                else if (existingRefund.Status != PaymentStatus.Refunded)
+                {
+                    existingRefund.Status = PaymentStatus.Refunded;
+                    existingRefund.ProcessedAt = DateTime.UtcNow;
+                    existingRefund.Amount = quote.RefundAmount;
+                }
+            }
+
+            await uow.SaveChangesAsync();
+            await uow.CommitTransactionAsync();
+            await NotifyTournamentTeamCancelledAsync(tournament, team, quote);
+            return quote with { TeamStatus = WithdrawnStatus };
+        }
+        catch
+        {
+            await uow.RollbackTransactionAsync();
+            throw;
+        }
+    }
+
+    private async Task<(Tournament Tournament, TournamentTeam Team)> LoadTeamForCaptainAsync(
+        int tournamentId, int teamId, int currentUserId)
+    {
+        var tournament = await uow.Tournaments.GetByIdWithDetailsAsync(tournamentId)
+            ?? throw new NotFoundException("Giải đấu", tournamentId);
+        var team = tournament.Teams.FirstOrDefault(t => t.Id == teamId)
+            ?? throw new NotFoundException("Đội thi đấu", teamId);
+        if (!team.Athletes.Any(a => a.UserId == currentUserId && a.IsCaptain))
+            throw new ForbiddenException("Chỉ đội trưởng mới có quyền rút đội khỏi giải đấu.");
+        return (tournament, team);
+    }
+
+    private async Task<TournamentTeamCancelQuoteDto> BuildCancelQuoteAsync(Tournament tournament, TournamentTeam team)
+    {
+        var payment = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(team.Id);
+        var paidAmount = payment is { Status: PaymentStatus.Confirmed } ? payment.Amount : 0m;
+        var daysUntilStart = tournament.StartDate.DayNumber - VietnamTime.Today.DayNumber;
+
+        string? reason = null;
+        if (team.Status == WithdrawnStatus)
+            reason = "Đội đã rút khỏi giải đấu trước đó.";
+        else if (team.Status == "Disqualified")
+            reason = "Đội đã bị loại khỏi giải đấu.";
+        else if (tournament.Status is "InProgress" or "Finished" || daysUntilStart <= 0)
+            reason = "Giải đấu đã bắt đầu hoặc đã kết thúc, không thể rút đội.";
+
+        var refundPercent = reason is not null
+            ? 0m
+            : daysUntilStart >= FullRefundDaysBeforeStart
+                ? 100m
+                : daysUntilStart >= HalfRefundDaysBeforeStart ? 50m : 0m;
+        var refundAmount = Math.Round(paidAmount * refundPercent / 100m, 0, MidpointRounding.AwayFromZero);
+        var voucherNotRefunded = team.UserVoucherId is not null && paidAmount == 0m && team.DiscountAmount > 0m;
+
+        return new TournamentTeamCancelQuoteDto(
+            tournament.Id,
+            team.Id,
+            team.TeamName,
+            team.Status,
+            reason is null,
+            reason,
+            tournament.EntryFee,
+            paidAmount,
+            team.DiscountAmount,
+            team.UserVoucher?.Promotion?.PromoCode,
+            refundPercent,
+            refundAmount,
+            paidAmount - refundAmount,
+            daysUntilStart,
+            FullRefundDaysBeforeStart,
+            HalfRefundDaysBeforeStart,
+            voucherNotRefunded);
+    }
+
+    private async Task NotifyTournamentTeamCancelledAsync(
+        Tournament tournament, TournamentTeam team, TournamentTeamCancelQuoteDto quote)
+    {
+        if (notificationService is null) return;
+        var captainId = team.Athletes.FirstOrDefault(a => a.IsCaptain)?.UserId;
+        if (captainId is null) return;
+
+        var vn = CultureInfo.GetCultureInfo("vi-VN");
+        try
+        {
+            if (quote.RefundAmount > 0)
+            {
+                await notificationService.SendToUserAsync(
+                    captainId.Value,
+                    "TOURNAMENT_REFUND_COMPLETED",
+                    new Dictionary<string, string>
+                    {
+                        ["TeamName"] = team.TeamName,
+                        ["TournamentName"] = tournament.Name,
+                        ["RefundAmount"] = quote.RefundAmount.ToString("N0", vn),
+                        ["PenaltyAmount"] = quote.PenaltyAmount.ToString("N0", vn)
+                    });
+            }
+            else
+            {
+                await notificationService.SendToUserAsync(
+                    captainId.Value,
+                    "TOURNAMENT_TEAM_CANCELLED",
+                    new Dictionary<string, string>
+                    {
+                        ["TeamName"] = team.TeamName,
+                        ["TournamentName"] = tournament.Name,
+                        ["PaidAmount"] = quote.PaidAmount.ToString("N0", vn)
+                    });
+            }
+        }
+        catch
+        {
+            // Thông báo lỗi không được làm hỏng việc rút đội đã commit.
+        }
+    }
+
     // Mục 3.4: uy tín < 60 bị khóa quyền đăng ký giải (áp dụng cho mọi vận động viên trong đội).
     private static void EnsureEligibleAthlete(User member)
     {
@@ -395,7 +563,7 @@ public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = 
         t.StartDate,
         t.EndDate,
         t.MaxTeams,
-        t.Teams.Count(team => team.Status != "Disqualified"),
+        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus),
         t.EntryFee,
         t.PrizeDescription,
         t.Status,
@@ -415,7 +583,7 @@ public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = 
         t.StartDate,
         t.EndDate,
         t.MaxTeams,
-        t.Teams.Count(team => team.Status != "Disqualified"),
+        t.Teams.Count(team => team.Status != "Disqualified" && team.Status != WithdrawnStatus),
         t.EntryFee,
         t.PrizeDescription,
         t.Status,

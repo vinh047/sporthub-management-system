@@ -49,6 +49,26 @@ public record BookingPaymentStatusResponse(
     string? RefundNote
 );
 
+/// <summary>Thông tin xem trước số tiền hoàn khi khách hủy đơn (chưa thay đổi dữ liệu).</summary>
+public record CancelBookingPreviewResponse(
+    int BookingId,
+    string BookingCode,
+    string Status,
+    bool CanCancel,
+    string? CannotCancelReason,
+    decimal FinalAmount,
+    decimal RefundPercent,
+    decimal RefundAmount,
+    decimal PenaltyAmount,
+    double HoursUntilPlay,
+    int FullRefundHours,
+    int HalfRefundHours,
+    bool IsPaid,
+    string? PromoCode,
+    decimal DiscountAmount,
+    bool VoucherWillBeReleased
+);
+
 public record BookingDetailDto(
     int Id,
     int CourtId,

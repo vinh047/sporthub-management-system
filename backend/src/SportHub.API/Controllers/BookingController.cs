@@ -20,6 +20,13 @@ public class BookingController(IBookingService bookingService, IPaymentService p
         return StatusCode(201, BaseResponse<BookingResponse>.Ok(result, "Giữ chỗ thành công. Thanh toán trong 10 phút."));
     }
 
+    /// <summary>Xem trước mức hoàn tiền nếu hủy đơn tại thời điểm hiện tại.</summary>
+    [HttpGet("{id:int}/cancel-preview")]
+    [Authorize]
+    public async Task<ActionResult<BaseResponse<CancelBookingPreviewResponse>>> CancelPreview(int id)
+        => Ok(BaseResponse<CancelBookingPreviewResponse>.Ok(
+            await bookingService.GetCancelPreviewAsync(id, RequiredUserId)));
+
     /// <summary>Hủy đơn đặt sân</summary>
     [HttpPost("{id:int}/cancel")]
     [Authorize]

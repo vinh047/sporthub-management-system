@@ -34,7 +34,7 @@ public class TournamentPaymentService(
                 throw new ConflictException("Giải đấu miễn lệ phí, đội không cần thanh toán.");
             if (tournament.Matches.Count > 0 && !tournament.Matches.Any(m => m.Team1Id == team.Id || m.Team2Id == team.Id))
                 throw new ConflictException("Nhánh đấu đã được chốt và đội không có trong nhánh. Không thể tạo thanh toán mới.");
-            if (tournament.Status is not ("OpenReg" or "DrawCompleted" or "InProgress") || team.Status == "Disqualified")
+            if (tournament.Status is not ("OpenReg" or "DrawCompleted" or "InProgress") || team.Status is "Disqualified" or "Withdrawn")
                 throw new ConflictException("Giải đấu hoặc đội không còn đủ điều kiện thanh toán lệ phí.");
 
             var latest = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(teamId);

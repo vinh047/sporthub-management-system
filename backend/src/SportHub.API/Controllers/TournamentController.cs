@@ -102,4 +102,29 @@ public class TournamentController(ITournamentService tournamentService) : ApiCon
                 result,
                 $"Đăng ký đội '{result.TeamName}' thành công!"));
     }
+
+    /// <summary>
+    /// Xem trước số tiền được hoàn khi đội trưởng rút đội khỏi giải đấu.
+    /// </summary>
+    [HttpGet("{id:int}/teams/{teamId:int}/cancel-quote")]
+    [Authorize]
+    public async Task<ActionResult<BaseResponse<TournamentTeamCancelQuoteDto>>> GetTeamCancelQuote(
+        int id, int teamId)
+        => Ok(BaseResponse<TournamentTeamCancelQuoteDto>.Ok(
+            await tournamentService.GetTeamCancelQuoteAsync(id, teamId, RequiredUserId)));
+
+    /// <summary>
+    /// Đội trưởng rút đội khỏi giải đấu; hoàn lệ phí theo mốc thời gian (100% / 50% / 0%).
+    /// </summary>
+    [HttpPost("{id:int}/teams/{teamId:int}/cancel")]
+    [Authorize]
+    public async Task<ActionResult<BaseResponse<TournamentTeamCancelQuoteDto>>> CancelTeam(
+        int id, int teamId)
+    {
+        var result = await tournamentService.CancelTeamAsync(id, teamId, RequiredUserId);
+        var message = result.RefundAmount > 0
+            ? $"Đã rút đội '{result.TeamName}'. Hệ thống đã hoàn {result.RefundAmount:N0} đ lệ phí."
+            : $"Đã rút đội '{result.TeamName}'. Lệ phí không được hoàn theo quy định.";
+        return Ok(BaseResponse<TournamentTeamCancelQuoteDto>.Ok(result, message));
+    }
 }

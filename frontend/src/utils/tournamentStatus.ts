@@ -10,4 +10,5 @@ export const tournamentTeamStatusLabels: Record<string, string> = {
   Registered: 'Chờ thanh toán',
   Approved: 'Đã duyệt',
   Disqualified: 'Đã bị loại',
+  Withdrawn: 'Đã rút khỏi giải',
 };

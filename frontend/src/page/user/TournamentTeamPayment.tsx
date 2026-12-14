@@ -45,7 +45,7 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
   const pending = status === 'Pending';
   const free = (tournament.entryFee === 0 || payment?.paidByVoucher === true) && (!payment || payment.paidByVoucher);
   const eligible = ['OpenReg', 'DrawCompleted', 'InProgress'].includes(tournament.status)
-    && team.status !== 'Disqualified';
+    && team.status !== 'Disqualified' && team.status !== 'Withdrawn';
   const payable = !status || status === 'Pending' || status === 'Failed';
   // Voucher tốt nhất được chọn sẵn (giống Social); nếu người dùng bỏ chọn thì backend vẫn tự áp voucher tốt nhất.
   const selectedVoucher = vouchers.find((voucher) => voucher.userVoucherId === selectedVoucherId) ?? null;

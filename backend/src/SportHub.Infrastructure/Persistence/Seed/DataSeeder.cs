@@ -5,6 +5,7 @@ using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Facility;
 using SportHub.Domain.Entities.Loyalty;
+using SportHub.Domain.Entities.Notifications;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
 using SportHub.Infrastructure.Data;
@@ -107,6 +108,7 @@ public static class DataSeeder
         await EnsureSchemaUpToDateAsync(db);
         await DbSeeder.SeedSystemSettingsAsync(db, logger);
         await DbSeeder.SeedNotificationTemplatesAsync(db, logger);
+        await EnsureRefundNotificationTemplateAsync(db);
 
         var roleSeeds = new[]
         {
@@ -187,6 +189,41 @@ public static class DataSeeder
         await db.SaveChangesAsync();
 
         await EnsureFlexVouchersAsync(db, logger);
+    }
+
+    private static async Task EnsureRefundNotificationTemplateAsync(SportHubDbContext db)
+    {
+        var templates = new (string Code, string Title, string Body)[]
+        {
+            ("REFUND_COMPLETED", "Hoàn tiền thành công",
+                "Xin chào {FullName}, đơn đặt sân #{BookingCode} đã được hoàn {RefundAmount} đ về phương thức thanh toán của bạn."),
+            ("SOCIAL_REFUND_COMPLETED", "Hoàn tiền vé giao lưu thành công",
+                "Vé giao lưu \"{SessionTitle}\" (#{TicketCode}) đã được hủy. Số tiền {RefundAmount} đ được hoàn bằng voucher giảm giá {VoucherCode} trong ví của bạn."),
+            ("SOCIAL_CANCEL_LATE", "Hủy vé giao lưu muộn",
+                "Vé giao lưu \"{SessionTitle}\" bị hủy trong vòng 6 giờ trước giờ bắt đầu nên không được hoàn tiền và bị trừ {PenaltyPoints} điểm uy tín."),
+            ("TOURNAMENT_REFUND_COMPLETED", "Hoàn lệ phí giải đấu thành công",
+                "Đội \"{TeamName}\" đã rút khỏi giải \"{TournamentName}\". Hệ thống đã hoàn {RefundAmount} đ lệ phí (khấu trừ {PenaltyAmount} đ theo mốc thời gian)."),
+            ("TOURNAMENT_TEAM_CANCELLED", "Rút đội khỏi giải đấu",
+                "Đội \"{TeamName}\" đã rút khỏi giải \"{TournamentName}\". Lệ phí {PaidAmount} đ không được hoàn do rút quá sát ngày thi đấu.")
+        };
+
+        var existingCodes = await db.NotificationTemplates
+            .Select(template => template.TemplateCode)
+            .ToListAsync();
+        var added = false;
+        foreach (var (code, title, body) in templates)
+        {
+            if (existingCodes.Contains(code)) continue;
+            db.NotificationTemplates.Add(new NotificationTemplate
+            {
+                TemplateCode = code,
+                TitlePattern = title,
+                BodyPattern = body
+            });
+            added = true;
+        }
+        if (added)
+            await db.SaveChangesAsync();
     }
 
     private const string FlexVoucherAssignedReason = "WelcomePack";

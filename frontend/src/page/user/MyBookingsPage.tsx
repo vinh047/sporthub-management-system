@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CalendarDays, CreditCard, Eye, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
 import { bookingApi } from '../../api/bookingApi';
-import type { Booking, BookingDetail, BookingDetailResponse } from '../../api/bookingApi';
+import type { Booking, BookingDetail, BookingDetailResponse, CancelBookingPreview } from '../../api/bookingApi';
 import { getErrorMessage } from '../../api/errors';
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
 import Dialog from '../../components/ui/Dialog';
@@ -78,6 +78,9 @@ export default function MyBookingsPage() {
   const [cancelling, setCancelling] = useState(false);
   const [payingBookingId, setPayingBookingId] = useState<number | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelPreview, setCancelPreview] = useState<CancelBookingPreview | null>(null);
+  const [cancelPreviewLoading, setCancelPreviewLoading] = useState(false);
+  const [cancelPreviewError, setCancelPreviewError] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [detailBookingId, setDetailBookingId] = useState<number | null>(null);
   const [bookingDetail, setBookingDetail] = useState<BookingDetailResponse | null>(null);
@@ -158,8 +161,26 @@ export default function MyBookingsPage() {
     setSearchParams(nextSearchParams, { replace: true });
   }, [searchParams, setSearchParams]);
 
+  const openCancelDialog = (booking: Booking) => {
+    setBookingToCancel(booking);
+    setCancelReason('');
+    setCancelError(null);
+    setCancelPreview(null);
+    setCancelPreviewError(null);
+    setCancelPreviewLoading(true);
+    void bookingApi
+      .getCancelPreview(booking.id)
+      .then((preview) => setCancelPreview(preview))
+      .catch((error: unknown) => setCancelPreviewError(getErrorMessage(error)))
+      .finally(() => setCancelPreviewLoading(false));
+  };
+
   const cancelBooking = async () => {
     if (!bookingToCancel || cancelling) return;
+    if (cancelPreview && !cancelPreview.canCancel) {
+      setCancelError(cancelPreview.cannotCancelReason ?? 'Đơn này không thể hủy.');
+      return;
+    }
     if (!cancelReason.trim()) {
       setCancelError('Vui lòng nhập lý do hủy đơn.');
       return;
@@ -177,9 +198,14 @@ export default function MyBookingsPage() {
       setCancelReason('');
       if (result.refundStatus === 'Failed' || result.refundStatus === 'ManualRequired') {
         toast.error(result.refundNote ?? 'Đơn đã hủy nhưng cần hỗ trợ xử lý khoản hoàn.');
+      } else if (result.refundAmount > 0) {
+        toast.success(
+          `Đã hủy đơn. Số tiền được hoàn: ${result.refundAmount.toLocaleString('vi-VN')} đ. ${result.refundNote ?? ''}`.trim(),
+        );
       } else {
-        toast.success(result.refundNote ?? 'Đã hủy đơn đặt sân.');
+        toast.success(result.refundNote ?? 'Đã hủy đơn đặt sân. Không phát sinh khoản hoàn tiền.');
       }
+      setCancelPreview(null);
       await loadBookings();
     } catch (error) {
       setCancelError(getErrorMessage(error));
@@ -280,6 +306,19 @@ export default function MyBookingsPage() {
                   booking.status === 'Held' &&
                   booking.paymentStatus !== 'Confirmed' &&
                   holdExpiresAt > Date.now();
+                const firstSlot = booking.details
+                  .map((detail) => ({ playDate: detail.playDate, startTime: detail.startTime }))
+                  .sort((a, b) => `${a.playDate} ${a.startTime}`.localeCompare(`${b.playDate} ${b.startTime}`))[0];
+                const firstPlayAt = firstSlot
+                  ? (() => {
+                      const [year, month, day] = firstSlot.playDate.split('-').map(Number);
+                      const [hour, minute] = firstSlot.startTime.slice(0, 5).split(':').map(Number);
+                      return new Date(year, month - 1, day, hour, minute).getTime();
+                    })()
+                  : Number.NaN;
+                const canCancelBooking =
+                  (booking.status === 'Held' || booking.status === 'Confirmed') &&
+                  (!Number.isFinite(firstPlayAt) || firstPlayAt > Date.now());
                 const bookingLocations = Array.from(new Set(detailGroups.map(
                   (group) => `${group.facilityName} - ${group.sportName} - Sân ${group.courtName}`,
                 )));
@@ -351,14 +390,10 @@ export default function MyBookingsPage() {
                           <Eye size={16} aria-hidden="true" />
                           Xem chi tiết
                         </button>
-                        {(booking.status === 'Held' || booking.status === 'Confirmed') && (
+                        {canCancelBooking && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setBookingToCancel(booking);
-                              setCancelReason('');
-                              setCancelError(null);
-                            }}
+                            onClick={() => openCancelDialog(booking)}
                             className="min-h-10 rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
                           >
                             Hủy đơn
@@ -374,21 +409,25 @@ export default function MyBookingsPage() {
                     )}
                     {booking.refundStatus && booking.refundStatus !== 'NotRequired' && (
                       <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${
-                        booking.refundStatus === 'Processing'
-                          ? 'bg-blue-50 text-blue-900'
-                          : booking.refundStatus === 'Failed' || booking.refundStatus === 'ManualRequired'
-                            ? 'bg-red-50 text-red-800'
-                            : 'bg-yellow-50 text-yellow-900'
+                        booking.refundStatus === 'Completed'
+                          ? 'bg-green-50 text-green-800'
+                          : booking.refundStatus === 'Processing'
+                            ? 'bg-blue-50 text-blue-900'
+                            : booking.refundStatus === 'Failed' || booking.refundStatus === 'ManualRequired'
+                              ? 'bg-red-50 text-red-800'
+                              : 'bg-yellow-50 text-yellow-900'
                       }`}>
-                        {booking.refundStatus === 'Processing'
-                          ? `Yêu cầu hoàn ${booking.refundAmount?.toLocaleString('vi-VN') ?? '0'} đ đang xử lý. Dự kiến nhận tiền sau 1–3 ngày làm việc.`
-                          : booking.refundStatus === 'Pending'
-                            ? 'Yêu cầu hoàn tiền đang chờ xử lý.'
-                            : booking.refundStatus === 'Failed'
-                              ? 'Yêu cầu hoàn tiền chưa thành công. Vui lòng liên hệ bộ phận hỗ trợ.'
-                              : booking.refundStatus === 'ManualRequired'
-                                ? 'Khoản hoàn cần nhân viên xác nhận và xử lý thủ công.'
-                                : 'Khoản tiền đã được hoàn.'}
+                        {booking.refundStatus === 'Completed'
+                          ? `Đã hoàn ${booking.refundAmount?.toLocaleString('vi-VN') ?? '0'} đ về phương thức thanh toán của bạn.`
+                          : booking.refundStatus === 'Processing'
+                            ? `Yêu cầu hoàn ${booking.refundAmount?.toLocaleString('vi-VN') ?? '0'} đ đang xử lý. Dự kiến nhận tiền sau 1–3 ngày làm việc.`
+                            : booking.refundStatus === 'Pending'
+                              ? 'Yêu cầu hoàn tiền đang chờ xử lý.'
+                              : booking.refundStatus === 'Failed'
+                                ? 'Yêu cầu hoàn tiền chưa thành công. Vui lòng liên hệ bộ phận hỗ trợ.'
+                                : booking.refundStatus === 'ManualRequired'
+                                  ? 'Khoản hoàn cần nhân viên xác nhận và xử lý thủ công.'
+                                  : 'Khoản tiền đã được hoàn.'}
                       </p>
                     )}
                   </article>
@@ -515,6 +554,113 @@ export default function MyBookingsPage() {
                 <X size={20} />
               </button>
             </div>
+            {cancelPreviewLoading && (
+              <p className="rounded-xl bg-gray-50 px-3 py-2 text-sm text-gray-600">Đang tính mức hoàn tiền theo thời điểm hiện tại…</p>
+            )}
+            {cancelPreviewError && (
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+                Không xem trước được mức hoàn tiền: {cancelPreviewError}
+              </p>
+            )}
+            {cancelPreview && !cancelPreview.canCancel && (
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+                {cancelPreview.cannotCancelReason ?? 'Đơn đặt sân này không thể hủy.'}
+              </p>
+            )}
+            {cancelPreview && cancelPreview.canCancel && (() => {
+              const hours = Math.floor(cancelPreview.hoursUntilPlay);
+              const minutes = Math.round((cancelPreview.hoursUntilPlay - hours) * 60);
+              const tiers = [
+                {
+                  label: `Hủy trước ≥ ${cancelPreview.fullRefundHours} giờ`,
+                  percent: 100,
+                },
+                {
+                  label: `Hủy trước ${cancelPreview.halfRefundHours}–${cancelPreview.fullRefundHours} giờ`,
+                  percent: 50,
+                },
+                {
+                  label: `Hủy sát giờ (< ${cancelPreview.halfRefundHours} giờ)`,
+                  percent: 0,
+                },
+              ];
+              return (
+                <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm">
+                  <div>
+                    <p className="font-semibold text-gray-900">Chính sách hoàn tiền khi hủy</p>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Còn khoảng <strong className="text-gray-800">{hours} giờ {minutes} phút</strong> trước giờ chơi đầu tiên ({cancelPreview.fullRefundHours} giờ trước: hoàn 100%; {cancelPreview.halfRefundHours}–{cancelPreview.fullRefundHours} giờ: hoàn 50%; dưới {cancelPreview.halfRefundHours} giờ: không hoàn).
+                    </p>
+                  </div>
+                  <ul className="space-y-1">
+                    {tiers.map((tier) => {
+                      const active = cancelPreview.isPaid && cancelPreview.refundPercent === tier.percent;
+                      return (
+                        <li
+                          key={tier.percent}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 ${
+                            active ? 'bg-red-50 font-semibold text-red-800 ring-1 ring-red-200' : 'text-gray-600'
+                          }`}
+                        >
+                          <span>{tier.label}</span>
+                          <span>
+                            {cancelPreview.isPaid && cancelPreview.refundPercent === tier.percent ? '→ ' : ''}
+                            hoàn {tier.percent}%
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className="space-y-1 border-t border-gray-200 pt-2">
+                    <div className="flex justify-between gap-2 text-gray-600">
+                      <span>Tiền đơn sau giảm giá</span>
+                      <span>{cancelPreview.finalAmount.toLocaleString('vi-VN')} đ</span>
+                    </div>
+                    {cancelPreview.discountAmount > 0 && (
+                      <div className="flex justify-between gap-2 text-gray-500">
+                        <span>Đã được giảm giá{cancelPreview.promoCode ? ` (${cancelPreview.promoCode})` : ''}</span>
+                        <span>−{cancelPreview.discountAmount.toLocaleString('vi-VN')} đ</span>
+                      </div>
+                    )}
+                    {cancelPreview.isPaid ? (
+                      <>
+                        <div className="flex justify-between gap-2 text-gray-600">
+                          <span>Mức hoàn áp dụng</span>
+                          <span>{cancelPreview.refundPercent}%</span>
+                        </div>
+                        <div className="flex justify-between gap-2 font-semibold text-green-700">
+                          <span>Số tiền được hoàn</span>
+                          <span>{cancelPreview.refundAmount.toLocaleString('vi-VN')} đ</span>
+                        </div>
+                        <div className="flex justify-between gap-2 text-gray-600">
+                          <span>Không được hoàn (phạt)</span>
+                          <span>{cancelPreview.penaltyAmount.toLocaleString('vi-VN')} đ</span>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="pt-1 text-xs text-gray-600">
+                        Đơn chưa thanh toán nên không phát sinh khoản hoàn tiền.
+                      </p>
+                    )}
+                  </div>
+                  {cancelPreview.voucherWillBeReleased && (
+                    <p className="rounded-lg bg-green-50 px-2.5 py-1.5 text-xs text-green-800">
+                      Voucher {cancelPreview.promoCode ? <strong>{cancelPreview.promoCode}</strong> : ''} sẽ được trả lại vào ví của bạn.
+                    </p>
+                  )}
+                  {cancelPreview.isPaid && cancelPreview.promoCode && !cancelPreview.voucherWillBeReleased && (
+                    <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                      Voucher <strong>{cancelPreview.promoCode}</strong> đã sử dụng sẽ không được hoàn lại; số tiền hoàn được tính trên số tiền thực trả sau giảm giá.
+                    </p>
+                  )}
+                  {cancelPreview.isPaid && cancelPreview.refundAmount > 0 && (
+                    <p className="text-xs text-gray-500">
+                      Khoản hoàn sẽ được xử lý về phương thức thanh toán của bạn và có thông báo khi hoàn tất.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-gray-700">Lý do hủy</span>
               <textarea
@@ -537,7 +683,12 @@ export default function MyBookingsPage() {
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
               <button type="button" disabled={cancelling} onClick={() => setBookingToCancel(null)} className="min-h-10 rounded-xl border px-4 py-2 disabled:opacity-60">Quay lại</button>
-              <button type="button" disabled={cancelling} onClick={() => void cancelBooking()} className="min-h-10 rounded-xl bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
+              <button
+                type="button"
+                disabled={cancelling || cancelPreviewLoading || (cancelPreview !== null && !cancelPreview.canCancel)}
+                onClick={() => void cancelBooking()}
+                className="min-h-10 rounded-xl bg-red-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+              >
                 {cancelling ? 'Đang hủy...' : 'Xác nhận hủy'}
               </button>
             </div>

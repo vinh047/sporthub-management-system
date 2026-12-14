@@ -170,6 +170,22 @@ public class SocialTicketService(
             await uow.SaveChangesAsync();
             await uow.CommitTransactionAsync();
             await TryNotifyAsync(userId, "SOCIAL_TICKET_CANCELLED", t.Session.Title);
+            if (voucherCode is not null)
+            {
+                await TryNotifyAsync(userId, "SOCIAL_REFUND_COMPLETED", t.Session.Title, new Dictionary<string, string>
+                {
+                    ["RefundAmount"] = t.PaidAmount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
+                    ["VoucherCode"] = voucherCode,
+                    ["TicketCode"] = SocialTicketPolicy.TicketCode(t.Id)
+                });
+            }
+            else if (quote.IsLateCancellation)
+            {
+                await TryNotifyAsync(userId, "SOCIAL_CANCEL_LATE", t.Session.Title, new Dictionary<string, string>
+                {
+                    ["PenaltyPoints"] = (-SocialTicketPolicy.LateCancellationPenalty).ToString()
+                });
+            }
             return Map(t, t.Session, p, now) with { RefundVoucherCode = voucherCode };
         }
         catch { await uow.RollbackTransactionAsync(); throw; }
@@ -237,17 +253,24 @@ public class SocialTicketService(
         return t;
     }
 
-    private async Task TryNotifyAsync(int userId, string templateCode, string sessionTitle)
+    private async Task TryNotifyAsync(
+        int userId,
+        string templateCode,
+        string sessionTitle,
+        Dictionary<string, string>? extraPlaceholders = null)
     {
         if (notificationService is null)
             return;
 
         try
         {
-            await notificationService.SendToUserAsync(
-                userId,
-                templateCode,
-                new Dictionary<string, string> { ["SessionTitle"] = sessionTitle });
+            var placeholders = new Dictionary<string, string> { ["SessionTitle"] = sessionTitle };
+            if (extraPlaceholders is not null)
+            {
+                foreach (var pair in extraPlaceholders)
+                    placeholders[pair.Key] = pair.Value;
+            }
+            await notificationService.SendToUserAsync(userId, templateCode, placeholders);
         }
         catch (Exception exception)
         {
