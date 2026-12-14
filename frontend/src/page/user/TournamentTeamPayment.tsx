@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, Button } from '../../components/ui';
 import { useTournamentPayment } from '../../hooks/useTournamentPayment';
 import type { TournamentDetailDto, TournamentTeamDto } from '../../api/tournamentApi';
@@ -15,6 +16,7 @@ interface Props {
 export default function TournamentTeamPayment({ tournament, team, onTeamStatusChange }: Props) {
   const { payment, loading, paying, error, loaded, pay, refresh } = useTournamentPayment(tournament.id, team.id);
   const [vouchers, setVouchers] = useState<EligibleVoucher[]>([]);
+  const [vouchersLoaded, setVouchersLoaded] = useState(false);
   const [selectedVoucherId, setSelectedVoucherId] = useState<number | null>(team.userVoucherId ?? null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   useEffect(() => {
@@ -24,6 +26,7 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
   useEffect(() => {
     if (tournament.entryFee <= 0 || payment?.paymentStatus === 'Pending' || payment?.paymentStatus === 'Confirmed') return;
     let active = true;
+    setVouchersLoaded(false);
     promotionApi.getEligibleForAmount(tournament.entryFee)
       .then((options) => {
         if (!active) return;
@@ -33,7 +36,8 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
       })
       .catch((requestError) => {
         if (active) setVoucherError(getErrorMessage(requestError));
-      });
+      })
+      .finally(() => { if (active) setVouchersLoaded(true); });
     return () => { active = false; };
   }, [tournament.entryFee, team.userVoucherId, payment?.paymentStatus]);
   const status = payment?.paymentStatus;
@@ -43,7 +47,10 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
   const eligible = ['OpenReg', 'DrawCompleted', 'InProgress'].includes(tournament.status)
     && team.status !== 'Disqualified';
   const payable = !status || status === 'Pending' || status === 'Failed';
-  const displayedAmount = payment?.amount ?? Math.max(0, tournament.entryFee - (team.discountAmount ?? 0));
+  // Voucher tốt nhất được chọn sẵn (giống Social); nếu người dùng bỏ chọn thì backend vẫn tự áp voucher tốt nhất.
+  const selectedVoucher = vouchers.find((voucher) => voucher.userVoucherId === selectedVoucherId) ?? null;
+  const previewDiscount = selectedVoucher?.discountAmount ?? (team.discountAmount ?? 0);
+  const displayedAmount = payment?.amount ?? Math.max(0, tournament.entryFee - previewDiscount);
 
   return (
     <section aria-label={`Lệ phí đội ${team.teamName}`} className="mt-3 space-y-3 border-t border-border pt-3 text-sm text-foreground">
@@ -62,12 +69,24 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
           Đã áp dụng voucher: giảm {(team.discountAmount ?? 0).toLocaleString('vi-VN')} đ
         </p>
       )}
+      {eligible && payable && !pending && !team.userVoucherId && selectedVoucher && (
+        <p className="text-green-700">
+          Đã tự động áp dụng voucher <strong>{selectedVoucher.promoCode}</strong>: giảm {selectedVoucher.discountAmount.toLocaleString('vi-VN')} đ
+          {' '}· còn thanh toán {(tournament.entryFee - selectedVoucher.discountAmount).toLocaleString('vi-VN')} đ
+        </p>
+      )}
       {pending && <p className="text-muted">Hệ thống đang chờ xác nhận thanh toán. Nếu đã trả tiền, hãy kiểm tra trạng thái; nếu chưa, bạn có thể tiếp tục giao dịch còn hạn. Giao dịch hết hạn cần được đối soát.</p>}
       {error && <p role="alert" className="text-error">{error}</p>}
       {voucherError && <p role="alert" className="text-error">Không thể tải voucher: {voucherError}</p>}
+      {eligible && payable && !pending && tournament.entryFee > 0 && vouchersLoaded && vouchers.length === 0 && !team.userVoucherId && (
+        <p className="text-xs text-muted">
+          Bạn chưa có voucher phù hợp cho lệ phí giải này.{' '}
+          <Link to="/player/vouchers" className="font-semibold text-primary underline">Nhận voucher</Link>
+        </p>
+      )}
       {eligible && payable && !pending && tournament.entryFee > 0 && (vouchers.length > 0 || team.userVoucherId) && (
         <label className="block space-y-1">
-          <span className="font-medium">Voucher lệ phí (mặc định chọn mức giảm tốt nhất)</span>
+          <span className="font-medium">Voucher lệ phí (tự động chọn mức giảm tốt nhất)</span>
           <select
             className="min-h-10 w-full rounded-control border border-border bg-surface px-3 py-2"
             value={selectedVoucherId ?? ''}
@@ -84,6 +103,9 @@ export default function TournamentTeamPayment({ tournament, team, onTeamStatusCh
               </option>
             ))}
           </select>
+          <span className="block text-xs text-muted">
+            Còn thanh toán sau voucher: {Math.max(0, tournament.entryFee - previewDiscount).toLocaleString('vi-VN')} đ
+          </span>
         </label>
       )}
       {!eligible && !confirmed && !free && <p className="text-muted">Đã đóng thanh toán hoặc đội không còn đủ điều kiện. Vui lòng liên hệ ban tổ chức nếu cần hỗ trợ.</p>}

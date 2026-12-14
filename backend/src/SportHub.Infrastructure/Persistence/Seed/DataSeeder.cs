@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using SportHub.Application.Interfaces.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Facility;
+using SportHub.Domain.Entities.Loyalty;
 using SportHub.Domain.Entities.Payment;
 using SportHub.Domain.Entities.Player;
 using SportHub.Infrastructure.Data;
@@ -184,6 +185,90 @@ public static class DataSeeder
             user.UserRole = new UserRole { Role = roles["PLAYER"] };
 
         await db.SaveChangesAsync();
+
+        await EnsureFlexVouchersAsync(db, logger);
+    }
+
+    private const string FlexVoucherAssignedReason = "WelcomePack";
+
+    private static readonly (string Code, string Title, string Type, decimal Value, decimal? Max, decimal Min, int PerUser)[] FlexVoucherDefs =
+    [
+        ("FLEX25", "Ưu đãi linh hoạt 25% (đặt sân, Social, giải đấu)", "Percentage", 25m, 50_000m, 0m, 3),
+        ("FLEX50K", "Giảm thẳng 50.000đ (đặt sân, Social, giải đấu)", "FixedAmount", 50_000m, null, 20_000m, 2),
+        ("TOURN100K", "Giảm 100.000đ lệ phí giải đấu & đơn từ 100k", "FixedAmount", 100_000m, null, 100_000m, 2),
+    ];
+
+    /// <summary>
+    /// Bộ voucher demo dùng được cho cả 3 nghiệp vụ (đặt sân, Social, giải đấu):
+    /// - Promotion để công khai (không phải voucher hệ thống tặng) nên tài khoản mới đăng ký có thể tự nhận ở /player/vouchers.
+    /// - Gán sẵn vào ví của mọi tài khoản người chơi seed để demo không cần thao tác nhận.
+    /// Idempotent: chạy lại nhiều lần không tạo trùng.
+    /// </summary>
+    private static async Task EnsureFlexVouchersAsync(SportHubDbContext db, ILogger logger)
+    {
+        var now = DateTime.UtcNow;
+        var promotions = new List<Promotion>();
+        var createdPromotions = 0;
+
+        foreach (var def in FlexVoucherDefs)
+        {
+            var promotion = await db.Promotions.FirstOrDefaultAsync(item => item.PromoCode == def.Code);
+            if (promotion is null)
+            {
+                promotion = new Promotion
+                {
+                    PromoCode = def.Code,
+                    Title = def.Title,
+                    DiscountType = def.Type,
+                    DiscountValue = def.Value,
+                    MaxDiscountAmount = def.Type == "Percentage" ? def.Max : null,
+                    MinOrderAmount = def.Min,
+                    UsageLimitTotal = null,
+                    UsageLimitPerUser = def.PerUser,
+                    StartDate = now.AddDays(-1),
+                    EndDate = now.AddDays(180),
+                    IsOffPeakOnly = false,
+                    IsActive = true
+                };
+                db.Promotions.Add(promotion);
+                await db.SaveChangesAsync();
+                createdPromotions++;
+            }
+            promotions.Add(promotion);
+        }
+
+        var playerIds = await db.Users
+            .Where(user => user.PlayerProfile != null)
+            .Select(user => user.Id)
+            .ToListAsync();
+
+        var createdVouchers = 0;
+        foreach (var userId in playerIds)
+        {
+            foreach (var promotion in promotions)
+            {
+                var hasVoucher = await db.UserVouchers.AnyAsync(voucher =>
+                    voucher.UserId == userId && voucher.PromotionId == promotion.Id);
+                if (hasVoucher) continue;
+
+                db.UserVouchers.Add(new UserVoucher
+                {
+                    UserId = userId,
+                    PromotionId = promotion.Id,
+                    IsUsed = false,
+                    AssignedReason = FlexVoucherAssignedReason,
+                    CreatedAt = now
+                });
+                createdVouchers++;
+            }
+        }
+
+        if (createdPromotions == 0 && createdVouchers == 0) return;
+
+        await db.SaveChangesAsync();
+        logger.LogInformation(
+            "Ensured flexible demo vouchers: {PromotionCount} promotions, {VoucherCount} vouchers for {PlayerCount} players.",
+            createdPromotions, createdVouchers, playerIds.Count);
     }
 
     private static async Task EnsureDemoUserAsync(

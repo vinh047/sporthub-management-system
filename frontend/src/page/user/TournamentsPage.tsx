@@ -1,7 +1,7 @@
 import TournamentBracketPanel from '../../components/tournament/TournamentBracketPanel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Building, Calendar, Crown, FileText, Plus, Swords, Trash2, Trophy, UserPlus, Users,
@@ -14,6 +14,8 @@ import { facilityApi } from '../../api/facilityApi';
 import type { Facility, Sport } from '../../api/facilityModels';
 import { tournamentApi } from '../../api/tournamentApi';
 import type { TournamentDetailDto, TournamentDto } from '../../api/tournamentApi';
+import { promotionApi } from '../../api/promotionApi';
+import type { EligibleVoucher } from '../../api/promotionApi';
 import { useAuthStore } from '../../store/authStore';
 import TournamentTeamPayment from './TournamentTeamPayment';
 import { Badge, Button, Dialog, Input, Select } from '../../components/ui';
@@ -74,6 +76,10 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
   const [agreedError, setAgreedError] = useState<string | null>(null);
   const [submitErrorBanner, setSubmitErrorBanner] = useState<string | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [registerVouchers, setRegisterVouchers] = useState<EligibleVoucher[]>([]);
+  const [registerVoucherId, setRegisterVoucherId] = useState<number | null>(null);
+  const [registerVouchersLoading, setRegisterVouchersLoading] = useState(false);
+  const [registerVoucherError, setRegisterVoucherError] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -197,7 +203,23 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
     setMemberErrors({});
     setAgreedError(null);
     setSubmitErrorBanner(null);
+    setRegisterVouchers([]);
+    setRegisterVoucherId(null);
+    setRegisterVoucherError(null);
     setRegisterModalOpen(true);
+
+    // Tự động tải và chọn voucher giảm nhiều nhất ngay khi mở modal đăng ký đội.
+    if (tournament.entryFee > 0 && user?.role === 'PLAYER') {
+      setRegisterVouchersLoading(true);
+      void promotionApi
+        .getEligibleForAmount(tournament.entryFee)
+        .then((options) => {
+          setRegisterVouchers(options);
+          setRegisterVoucherId(options[0]?.userVoucherId ?? null);
+        })
+        .catch((error: unknown) => setRegisterVoucherError(getErrorMessage(error)))
+        .finally(() => setRegisterVouchersLoading(false));
+    }
   };
 
   const handleMemberChange = (idx: number, field: 'name' | 'phone', value: string) => {
@@ -267,8 +289,14 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
         teamName: teamName.trim(),
         memberPhones: validMembers.map((m) => m.phone),
         memberNames: validMembers.map((m) => m.name),
+        userVoucherId: registerTarget.entryFee > 0 ? registerVoucherId : null,
       });
-      toast.success(res.message ?? 'Đăng ký đội thành công!');
+      const appliedVoucher = registerVouchers.find((voucher) => voucher.userVoucherId === registerVoucherId);
+      toast.success(
+        appliedVoucher
+          ? `${res.message ?? 'Đăng ký đội thành công!'} Đã áp dụng voucher ${appliedVoucher.promoCode}, giảm ${appliedVoucher.discountAmount.toLocaleString('vi-VN')} đ.`
+          : res.message ?? 'Đăng ký đội thành công!',
+      );
       setRegisterModalOpen(false);
       navigate('/player/tournaments?tab=mine');
     } catch (err) {
@@ -282,6 +310,9 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
 
   const captainRep = meProfile?.player?.reputationScore ?? 100;
   const captainEligible = captainRep >= 60;
+  const registerVoucher = registerVouchers.find((voucher) => voucher.userVoucherId === registerVoucherId) ?? null;
+  const registerDiscount = registerVoucher?.discountAmount ?? 0;
+  const registerPayable = registerTarget ? Math.max(0, registerTarget.entryFee - registerDiscount) : 0;
 
   const content = (
     <div className="space-y-6">
@@ -654,13 +685,62 @@ export default function TournamentsPage({ embedded = false }: { embedded?: boole
               })}
             </div>
 
-            <div className="flex items-center justify-between rounded-control border border-border bg-surface px-4 py-3 text-sm">
-              <span className="text-muted">Lệ phí đăng ký đội:</span>
-              <strong className="text-base text-primary">
-                {registerTarget.entryFee > 0
-                  ? `${registerTarget.entryFee.toLocaleString('vi-VN')} đ`
-                  : 'Miễn phí'}
-              </strong>
+            <div className="space-y-3 rounded-control border border-border bg-surface px-4 py-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">Lệ phí đăng ký đội:</span>
+                <strong className="text-base text-foreground">
+                  {registerTarget.entryFee > 0
+                    ? `${registerTarget.entryFee.toLocaleString('vi-VN')} đ`
+                    : 'Miễn phí'}
+                </strong>
+              </div>
+
+              {registerTarget.entryFee > 0 && (
+                <>
+                  {registerVouchersLoading && (
+                    <p className="text-xs text-muted">Đang tìm voucher phù hợp…</p>
+                  )}
+                  {registerVoucherError && (
+                    <p role="alert" className="text-xs text-error">Không thể tải voucher: {registerVoucherError}</p>
+                  )}
+                  {!registerVouchersLoading && !registerVoucherError && registerVouchers.length > 0 && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-foreground">
+                        Voucher (đã tự động chọn mức giảm tốt nhất)
+                      </span>
+                      <Select
+                        value={registerVoucherId ?? ''}
+                        onChange={(e) => setRegisterVoucherId(Number(e.target.value) || null)}
+                        disabled={submittingTeam}
+                      >
+                        <option value="">Không dùng voucher</option>
+                        {registerVouchers.map((voucher) => (
+                          <option key={voucher.userVoucherId} value={voucher.userVoucherId}>
+                            {voucher.promoCode} — {voucher.title} (giảm {voucher.discountAmount.toLocaleString('vi-VN')} đ)
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  )}
+                  {!registerVouchersLoading && !registerVoucherError && registerVouchers.length === 0 && user?.role === 'PLAYER' && (
+                    <p className="text-xs text-muted">
+                      Bạn chưa có voucher phù hợp cho lệ phí giải này.{' '}
+                      <Link to="/player/vouchers" className="font-semibold text-primary underline">Nhận voucher</Link>
+                    </p>
+                  )}
+                  {registerDiscount > 0 && (
+                    <p className="text-xs font-medium text-success">
+                      Đã giảm {registerDiscount.toLocaleString('vi-VN')} đ bằng voucher {registerVoucher?.promoCode}.
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                    <span className="text-muted">Cần thanh toán sau giảm giá:</span>
+                    <strong className="text-base text-primary">
+                      {registerPayable > 0 ? `${registerPayable.toLocaleString('vi-VN')} đ` : 'Miễn phí (voucher thanh toán toàn bộ)'}
+                    </strong>
+                  </div>
+                </>
+              )}
             </div>
 
             <label className="flex min-h-10 items-start gap-2.5 text-sm text-muted cursor-pointer">

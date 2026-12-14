@@ -15,6 +15,7 @@ export default function SocialReservePanel({session, canReserve}: {session: Soci
   const navigate = useNavigate();
   const location = useLocation();
   const [vouchers, setVouchers] = useState<EligibleVoucher[]>([]);
+  const [vouchersLoaded, setVouchersLoaded] = useState(false);
   const [voucherId, setVoucherId] = useState<number | null>(null);
   const [paymentMethodId, setPaymentMethodId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,6 +42,7 @@ export default function SocialReservePanel({session, canReserve}: {session: Soci
   useEffect(() => {
     if (!player || !paid || !canReserve) return;
     let active = true;
+    setVouchersLoaded(false);
     promotionApi.getEligibleForAmount(session.feePerSlot)
       .then(options => {
         if (!active) return;
@@ -49,7 +51,8 @@ export default function SocialReservePanel({session, canReserve}: {session: Soci
       })
       .catch(error => {
         if (active) toast.error(`Không thể tải voucher: ${socialError(error)}`);
-      });
+      })
+      .finally(() => { if (active) setVouchersLoaded(true); });
     return () => { active = false; };
   }, [player, paid, canReserve, session.id, session.feePerSlot]);
   async function reserve() {
@@ -77,6 +80,12 @@ export default function SocialReservePanel({session, canReserve}: {session: Soci
       </select>
       <span className="mt-1 block text-xs text-gray-500">Còn thanh toán: {money(bestVoucher?.finalAmount ?? session.feePerSlot)}</span>
     </label>}
+    {paid && vouchersLoaded && vouchers.length === 0 && (
+      <p className="text-xs text-gray-500">
+        Bạn chưa có voucher phù hợp cho vé này.{' '}
+        <Link to="/player/vouchers" className="font-semibold text-red-700 underline">Nhận voucher</Link>
+      </p>
+    )}
     {requiresPayment && <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
       <p className="font-semibold">Thanh toán qua VNPay sandbox</p>
       <p className="mt-1 text-xs text-gray-500">Slot được giữ tối đa 10 phút sau khi đăng ký.</p>

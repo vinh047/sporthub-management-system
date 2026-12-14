@@ -9,7 +9,7 @@ using SportHub.Domain.Exceptions;
 
 namespace SportHub.Application.Services;
 
-public class TournamentService(IUnitOfWork uow) : ITournamentService
+public class TournamentService(IUnitOfWork uow, IPromotionService? promotions = null) : ITournamentService
 {
     private static readonly HashSet<string> ValidTypes = ["SingleElimination", "RoundRobin"];
     private static readonly HashSet<string> ValidStatuses = ["Draft", "OpenReg", "DrawCompleted", "InProgress", "Finished"];
@@ -298,13 +298,38 @@ public class TournamentService(IUnitOfWork uow) : ITournamentService
             if (athleteUsers.Count > MaxAthletesPerTeam)
                 throw new ValidationException([$"Một đội không được đăng ký quá {MaxAthletesPerTeam} vận động viên."]);
 
+            // Áp dụng voucher ngay khi đăng ký đội (voucher chỉ định hoặc tự chọn mức giảm tốt nhất),
+            // để số tiền phải thanh toán được chốt từ bước đăng ký thay vì đợi tới lúc thanh toán.
+            decimal discountAmount = 0m;
+            int? appliedVoucherId = null;
+            if (tournament.EntryFee > 0 && promotions is not null)
+            {
+                var discount = await promotions.ApplyBestVoucherToAmountAsync(
+                    tournament.EntryFee,
+                    currentUserId,
+                    request.UserVoucherId);
+                if (discount is not null)
+                {
+                    discountAmount = Math.Min(discount.DiscountAmount, tournament.EntryFee);
+                    appliedVoucherId = discount.UserVoucherId;
+                }
+            }
+
             var team = new TournamentTeam
             {
                 TournamentId = tournament.Id,
                 TeamName = trimmedTeamName,
-                Status = tournament.EntryFee > 0 ? "Registered" : "Approved",
+                Status = tournament.EntryFee <= 0 || discountAmount >= tournament.EntryFee ? "Approved" : "Registered",
+                DiscountAmount = discountAmount,
+                UserVoucherId = appliedVoucherId,
                 RegistrationDate = DateTime.UtcNow
             };
+
+            if (appliedVoucherId is int voucherId)
+            {
+                var voucher = await uow.Promotions.GetUserVoucherAsync(voucherId, currentUserId);
+                if (voucher is not null) team.UserVoucher = voucher;
+            }
 
             foreach (var (athleteUser, isCaptain) in athleteUsers)
             {

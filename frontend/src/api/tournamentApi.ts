@@ -83,6 +83,7 @@ export interface RegisterTournamentTeamRequest {
   memberPhones?: string[];
   memberUserIds?: number[];
   memberNames?: string[];
+  userVoucherId?: number | null;
 }
 
 export interface TournamentPaymentLink {
