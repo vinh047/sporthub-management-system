@@ -1,8 +1,11 @@
 using System.Data;
+using System.Globalization;
+using Microsoft.Extensions.Logging;
 using SportHub.Application.Common;
 using SportHub.Application.DTOs.Facility;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
+using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Facility;
 using SportHub.Domain.Enums;
 using SportHub.Domain.Exceptions;
@@ -11,7 +14,10 @@ namespace SportHub.Application.Services;
 
 public class CourtService(
     IUnitOfWork uow,
-    ICourtStatusNotifier? courtStatusNotifier = null) : ICourtService
+    ICourtStatusNotifier? courtStatusNotifier = null,
+    IPaymentService? paymentService = null,
+    INotificationService? notificationService = null,
+    ILogger<CourtService>? logger = null) : ICourtService
 {
     private const int MaxCourtNameLength = 100;
     private const int MinReasonLength = 3;
@@ -265,8 +271,121 @@ public class CourtService(
             throw;
         }
 
+        await AutoCancelAffectedBookingsAsync(affected, court, request, reason, createdByUserId);
         await NotifyMaintenanceSlotsAsync(court, request.MaintenanceDate, request.StartTime, request.EndTime);
         return ToMaintenanceResponse(maintenance.Id, court, request, reason, affected);
+    }
+
+    /// <summary>
+    /// Đơn của khách bị ảnh hưởng khi khóa sân bảo trì được tự động hủy và hoàn 100% số tiền đã trả,
+    /// kèm thông báo cho khách (không bắt khách chịu phí hủy hay bị No-Show).
+    /// </summary>
+    private async Task AutoCancelAffectedBookingsAsync(
+        IReadOnlyList<MaintenanceAffectedBookingDto> affected,
+        Court court,
+        LockCourtRequest request,
+        string reason,
+        int createdByUserId)
+    {
+        foreach (var bookingId in affected.Select(item => item.BookingId).Distinct())
+        {
+            var booking = await uow.Bookings.GetByIdWithDetailsAsync(bookingId);
+            if (booking is null || booking.BookingStatus is not (BookingStatus.Held or BookingStatus.Confirmed))
+                continue;
+            if (booking.Details.Any(detail => detail.CheckInLogs.Count > 0))
+                continue;
+
+            var wasConfirmed = booking.BookingStatus == BookingStatus.Confirmed;
+            var paidAmount = wasConfirmed ? CalculateNetPaidAmount(booking) : 0m;
+
+            if (!wasConfirmed)
+                await uow.Promotions.ReleaseVoucherForBookingAsync(booking);
+
+            booking.BookingStatus = BookingStatus.Cancelled;
+            booking.HoldExpiresAt = null;
+            var cancelReason = $"Sân khóa bảo trì ({request.StartTime:HH\\:mm}–{request.EndTime:HH\\:mm}): {reason}";
+            booking.Cancellation ??= new BookingCancellation
+            {
+                BookingId = booking.Id,
+                CancelledByUserId = createdByUserId,
+                CancelledAt = DateTime.UtcNow,
+                CancelReason = cancelReason.Length <= 500 ? cancelReason : cancelReason[..500],
+                RefundPercent = paidAmount > 0m ? 100m : 0m,
+                RefundAmount = paidAmount,
+                PenaltyAmount = 0m,
+                RefundStatus = paidAmount > 0m ? RefundStatus.Pending : RefundStatus.NotRequired
+            };
+            await uow.SaveChangesAsync();
+
+            if (paidAmount > 0m && booking.UserId is int ownerId && paymentService is not null)
+            {
+                try
+                {
+                    await paymentService.ProcessCancellationRefundAsync(booking.Id, ownerId, "127.0.0.1");
+                }
+                catch (Exception exception)
+                {
+                    logger?.LogError(exception, "Could not process maintenance refund for booking {BookingId}.", booking.Id);
+                }
+            }
+
+            await NotifyMaintenanceCancellationAsync(booking, court, reason, paidAmount);
+        }
+    }
+
+    private async Task NotifyMaintenanceCancellationAsync(
+        Booking booking,
+        Court court,
+        string reason,
+        decimal refundAmount)
+    {
+        if (notificationService is null || booking.UserId is not int userId)
+            return;
+        try
+        {
+            if (refundAmount > 0m)
+            {
+                var vn = CultureInfo.GetCultureInfo("vi-VN");
+                await notificationService.SendToUserAsync(
+                    userId,
+                    "MAINTENANCE_BOOKING_CANCELLED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = booking.User?.FullName ?? "bạn",
+                        ["CourtName"] = court.CourtName,
+                        ["Reason"] = reason,
+                        ["BookingCode"] = booking.BookingCode,
+                        ["RefundAmount"] = refundAmount.ToString("N0", vn)
+                    });
+            }
+            else
+            {
+                await notificationService.SendToUserAsync(
+                    userId,
+                    "BOOKING_CANCELLED",
+                    new Dictionary<string, string>
+                    {
+                        ["FullName"] = booking.User?.FullName ?? "bạn",
+                        ["BookingId"] = booking.BookingCode
+                    });
+            }
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(exception, "Could not create maintenance cancellation notification for booking {BookingId}.", booking.Id);
+        }
+    }
+
+    private static decimal CalculateNetPaidAmount(Booking booking)
+    {
+        var paid = booking.PaymentTransactions
+            .Where(t => t.TransactionType == PaymentTransactionType.Payment && t.Status == PaymentStatus.Confirmed)
+            .Sum(t => t.Amount);
+        var refunded = booking.PaymentTransactions
+            .Where(t => t.TransactionType == PaymentTransactionType.Refund &&
+                        (t.Status == PaymentStatus.Confirmed || t.Status == PaymentStatus.Refunded))
+            .Sum(t => t.Amount);
+        return Math.Max(0m, paid - refunded);
     }
 
     public async Task<IReadOnlyList<CourtMaintenanceResponse>> GetMaintenancesAsync(

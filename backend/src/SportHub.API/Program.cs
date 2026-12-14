@@ -67,17 +67,20 @@ if (seedRequested)
     if (app.Environment.IsDevelopment())
         await app.Services.SeedDevelopmentDataAsync();
 
+    await DbSeeder.SeedTournamentFixturesAsync(app.Services);
+
     Log.Information("Database seeding completed. Exiting without starting the API.");
 
     await app.DisposeAsync();
     return;
 }
 
-// Dữ liệu nền cho Development
+// Dữ liệu nền cho Development (cùng thứ tự với chế độ --seed: DbSeeder trước, DataSeeder bổ sung sau)
 if (app.Environment.IsDevelopment())
 {
-    await app.Services.SeedDevelopmentDataAsync();
     await DbSeeder.SeedAsync(app.Services);
+    await app.Services.SeedDevelopmentDataAsync();
+    await DbSeeder.SeedTournamentFixturesAsync(app.Services);
 }
 
 // Global Exception Handler

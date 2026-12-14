@@ -22,6 +22,7 @@ import { getErrorMessage } from '../api/errors';
 import { Badge, Button, Dialog, Input, Select } from './ui';
 import { LoadingState } from './shared';
 import { firstError, maxLength, minLength, normalizePhone, required, validatePhone } from '../utils/validation';
+import { formatHHmm, getCheckInWindow } from '../utils/checkInWindow';
 
 interface ReceptionOrderModalProps {
   bookingId?: number | null;
@@ -46,7 +47,7 @@ const toDateTime = (iso: string | null) =>
 
 const STATUS_LABEL: Record<string, string> = {
   Held: 'Đang giữ chỗ (Chờ thu tiền)',
-  Confirmed: 'Đã xác nhận',
+  Confirmed: 'Đã thanh toán',
   Completed: 'Đã Check-out (Hoàn tất)',
   NoShow: 'Vắng mặt',
   Cancelled: 'Đã hủy',
@@ -76,6 +77,12 @@ export default function ReceptionOrderModal({
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>();
   const [customerErrors, setCustomerErrors] = useState<{ name?: string; phone?: string }>({});
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleClose = () => {
     if (onClose) onClose();
@@ -149,6 +156,13 @@ export default function ReceptionOrderModal({
 
   const canCheckInAll =
     order && order.bookingStatus === 'Confirmed' && order.checkedInSlots < order.totalSlots;
+  const earliestPendingSlot = order?.slots
+    .filter((slot) => !slot.checkedIn)
+    .sort((a, b) => `${a.playDate} ${a.startTime}`.localeCompare(`${b.playDate} ${b.startTime}`))[0];
+  const checkInWindow = earliestPendingSlot
+    ? getCheckInWindow(earliestPendingSlot.playDate, earliestPendingSlot.startTime, earliestPendingSlot.endTime, now)
+    : null;
+  const checkInOpen = !checkInWindow || checkInWindow.state === 'open';
 
   const openInNewWindow = () => {
     // Nhân viên không vào được /admin: mở theo khu vực đang đứng
@@ -299,21 +313,39 @@ export default function ReceptionOrderModal({
             Khung giờ sân ({order.checkedInSlots}/{order.totalSlots} đã Check-in)
           </h3>
           {canCheckInAll && (
-            <Button
-              type="button"
-              size="sm"
-              loading={busy === 'in-all'}
-              onClick={() =>
-                runAction('in-all', async () => {
-                  sync(
-                    await checkInApi.checkInAllSlots(resolvedId, defaultChannel),
-                    'Đã Check-in toàn bộ ca sân!',
-                  );
-                })
-              }
-            >
-              <LogIn size={14} /> Check-in tất cả
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {checkInWindow?.state === 'too-early' && (
+                <span className="text-xs text-muted">
+                  Mở Check-in lúc {formatHHmm(checkInWindow.opensAt)}
+                </span>
+              )}
+              {checkInWindow?.state === 'past' && (
+                <span className="text-xs text-muted">Đã quá giờ chơi</span>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                loading={busy === 'in-all'}
+                disabled={!checkInOpen}
+                title={
+                  checkInWindow?.state === 'too-early'
+                    ? `Chỉ mở Check-in từ ${formatHHmm(checkInWindow.opensAt)} (trước giờ chơi 30 phút)`
+                    : checkInWindow?.state === 'past'
+                      ? 'Đã quá giờ chơi của khung giờ này'
+                      : undefined
+                }
+                onClick={() =>
+                  runAction('in-all', async () => {
+                    sync(
+                      await checkInApi.checkInAllSlots(resolvedId, defaultChannel),
+                      'Đã Check-in toàn bộ ca sân!',
+                    );
+                  })
+                }
+              >
+                <LogIn size={14} /> Check-in tất cả
+              </Button>
+            </div>
           )}
         </div>
 
@@ -407,7 +439,7 @@ export default function ReceptionOrderModal({
               onChange={(e) => setPaymentMethodId(Number(e.target.value))}
             >
               <option value={1}>Tiền mặt tại quầy</option>
-              <option value={2}>Chuyển khoản VietQR</option>
+              <option value={2}>Chuyển khoản</option>
             </Select>
             <Button
               type="button"

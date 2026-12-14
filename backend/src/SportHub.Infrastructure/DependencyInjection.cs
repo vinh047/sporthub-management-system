@@ -128,6 +128,7 @@ public static class DependencyInjection
         services.AddHostedService<HoldSlotExpiryJob>();
         services.AddHostedService<SocialTicketHoldExpiryJob>();
         services.AddHostedService<NoShowScannerJob>();
+        services.AddHostedService<TournamentTeamHoldExpiryJob>();
         services.AddHostedService<BirthdayVoucherJob>();
         services.AddHostedService<WinBackVoucherJob>();
 

@@ -9,5 +9,6 @@ public record TournamentTeamDto(
     DateTime RegistrationDate,
     List<TournamentAthleteDto> Athletes,
     decimal DiscountAmount = 0,
-    int? UserVoucherId = null
+    int? UserVoucherId = null,
+    DateTime? HoldExpiresAt = null
 );

@@ -46,7 +46,7 @@ export default function SocialTicketsPage() {
   }
   async function cancel(){
     if(lock.current || !selected?.quote.canCancel)return;lock.current=true;setBusy(true);setError('');
-    try {const t=await socialTicketApi.cancel(selected.id);setTickets(old=>old.map(x=>x.id===t.id?t:x));setSelected(null);setNotice('Đã hủy vé.'+(t.refundVoucherCode?` Tiền vé được hoàn bằng voucher ${t.refundVoucherCode} trong ví của bạn.`:t.paymentStatus==='Refunded'?' Khoản thanh toán đã được ghi nhận hoàn tiền.':''));}
+    try {const t=await socialTicketApi.cancel(selected.id);setTickets(old=>old.map(x=>x.id===t.id?t:x));setSelected(null);setNotice('Đã hủy vé.'+(t.refundVoucherCode?` Đã hoàn ${selected.quote?.refundAmount!=null?money(selected.quote.refundAmount):'toàn bộ tiền vé'} bằng voucher ${t.refundVoucherCode} trong ví của bạn.`:selected.quote?.isLateCancellation?` Hủy sát giờ nên không được hoàn tiền và bị trừ ${selected.quote.reputationPenalty ?? 10} điểm uy tín.`:t.paymentStatus==='Refunded'?' Khoản thanh toán đã được ghi nhận hoàn tiền.':''));}
     catch(e){setError(socialError(e));setSelected(null);}finally{lock.current=false;setBusy(false);}
   }
   return <div className="space-y-5">

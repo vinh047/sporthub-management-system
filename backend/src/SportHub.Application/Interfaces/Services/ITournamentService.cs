@@ -10,4 +10,6 @@ public interface ITournamentService
     Task<TournamentDto> CreateTournamentAsync(CreateTournamentRequest request, int staffUserId, bool isAdmin);
     Task<TournamentDto> UpdateTournamentStatusAsync(int id, string status, int staffUserId, bool isAdmin);
     Task<TournamentTeamDto> RegisterTeamAsync(int tournamentId, RegisterTournamentTeamRequest request, int currentUserId);
+    Task<TournamentTeamCancelQuoteDto> GetTeamCancelQuoteAsync(int tournamentId, int teamId, int currentUserId);
+    Task<TournamentTeamCancelQuoteDto> CancelTeamAsync(int tournamentId, int teamId, int currentUserId);
 }

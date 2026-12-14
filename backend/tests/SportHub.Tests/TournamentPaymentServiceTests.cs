@@ -255,6 +255,45 @@ public sealed class TournamentPaymentServiceTests
         await Assert.ThrowsAsync<ConflictException>(() => service.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1"));
     }
 
+    [Fact]
+    public async Task Unpaid_registered_team_expires_after_hold_and_releases_voucher()
+    {
+        using var db = await CreateDatabaseAsync();
+        var promotion = new Promotion
+        {
+            Id = 1, PromoCode = "FLAT20K", Title = "Giảm 20.000đ", DiscountType = "FixedAmount",
+            DiscountValue = 20_000m, MinOrderAmount = 0, UsageLimitPerUser = 1,
+            StartDate = DateTime.UtcNow.AddDays(-1), EndDate = DateTime.UtcNow.AddDays(10), IsActive = true
+        };
+        db.AddRange(promotion, new UserVoucher { Id = 11, UserId = 1, Promotion = promotion });
+        await db.SaveChangesAsync();
+
+        using var uow = new UnitOfWork(db);
+        var paymentService = new TournamentPaymentService(uow, new Gateway(), new PromotionService(uow),
+            new TournamentHoldService(uow));
+        await paymentService.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1");
+        var team = await db.TournamentTeams.SingleAsync();
+        Assert.Equal("Registered", team.Status);
+        Assert.True((await db.UserVouchers.SingleAsync(v => v.Id == 11)).IsUsed);
+
+        var hold = new TournamentHoldService(uow);
+        // Quá 10 phút giữ chỗ nhưng link thanh toán còn hiệu lực thì chưa hủy.
+        team.RegistrationDate = DateTime.UtcNow.AddMinutes(-11);
+        await db.SaveChangesAsync();
+        Assert.Equal(0, await hold.ExpireOverdueAsync());
+
+        // Link thanh toán hết hạn (15 phút) và vẫn chưa thanh toán: đội bị hủy, voucher được nhả.
+        team.RegistrationDate = DateTime.UtcNow.AddMinutes(-20);
+        (await db.PaymentTransactions.SingleAsync()).CreatedAt = DateTime.UtcNow.AddMinutes(-16);
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await hold.ExpireOverdueAsync());
+
+        Assert.Equal("Expired", (await db.TournamentTeams.SingleAsync()).Status);
+        Assert.Equal(PaymentStatus.Failed, (await db.PaymentTransactions.SingleAsync()).Status);
+        Assert.False((await db.UserVouchers.SingleAsync(v => v.Id == 11)).IsUsed);
+        await Assert.ThrowsAsync<ConflictException>(() => paymentService.CreateVnPayPaymentAsync(1, 1, 1, "127.0.0.1"));
+    }
+
     private static Dictionary<string, string> Parameters(string reference) => new()
     {
         ["vnp_TxnRef"] = reference, ["vnp_Amount"] = "20000000", ["vnp_ResponseCode"] = "00",

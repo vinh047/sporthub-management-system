@@ -33,7 +33,10 @@ public record BookingResponse(
     decimal? RefundAmount = null,
     decimal OriginalAmount = 0,
     decimal DiscountAmount = 0,
-    string? PromoCode = null
+    string? PromoCode = null,
+    string? MemberTier = null,
+    decimal TierDiscountPercent = 0,
+    decimal TierDiscountAmount = 0
 );
 
 public record BookingPaymentStatusResponse(
@@ -44,6 +47,26 @@ public record BookingPaymentStatusResponse(
     string? RefundStatus,
     decimal RefundAmount,
     string? RefundNote
+);
+
+/// <summary>Thông tin xem trước số tiền hoàn khi khách hủy đơn (chưa thay đổi dữ liệu).</summary>
+public record CancelBookingPreviewResponse(
+    int BookingId,
+    string BookingCode,
+    string Status,
+    bool CanCancel,
+    string? CannotCancelReason,
+    decimal FinalAmount,
+    decimal RefundPercent,
+    decimal RefundAmount,
+    decimal PenaltyAmount,
+    double HoursUntilPlay,
+    int FullRefundHours,
+    int HalfRefundHours,
+    bool IsPaid,
+    string? PromoCode,
+    decimal DiscountAmount,
+    bool VoucherWillBeReleased
 );
 
 public record BookingDetailDto(

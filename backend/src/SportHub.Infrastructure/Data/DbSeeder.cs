@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SportHub.Application.Interfaces.Services;
+using SportHub.Application.Services;
 using SportHub.Domain.Entities.Auth;
 using SportHub.Domain.Entities.Booking;
 using SportHub.Domain.Entities.Facility;
@@ -340,11 +342,11 @@ public static class DbSeeder
     {
         var sports = new List<Sport>
         {
-            new() { Id = 1, SportCode = "BADMINTON",  SportName = "Cau long",        IsActive = true  },
+            new() { Id = 1, SportCode = "BADMINTON",  SportName = "Cầu lông",        IsActive = true  },
             new() { Id = 2, SportCode = "PICKLEBALL", SportName = "Pickleball",      IsActive = true  },
-            new() { Id = 3, SportCode = "FOOTBALL5",  SportName = "Bong da 5 nguoi", IsActive = true  },
+            new() { Id = 3, SportCode = "FOOTBALL5",  SportName = "Bóng đá 5 người", IsActive = true  },
             new() { Id = 4, SportCode = "TENNIS",     SportName = "Tennis",          IsActive = true  },
-            new() { Id = 5, SportCode = "BASKETBALL", SportName = "Bong ro",         IsActive = false },
+            new() { Id = 5, SportCode = "BASKETBALL", SportName = "Bóng rổ",         IsActive = false },
         };
 
         var existingSports = await db.Sports
@@ -396,7 +398,7 @@ public static class DbSeeder
             new()
             {
                 Id        = 1,
-                Name      = "SportHub Quan 7",
+                Name      = "SportHub Quận 7",
                 Address   = "123 Nguyen Thi Thap, Phuong Tan Phu, Quan 7, TP.HCM",
                 Hotline   = "028 1234 5678",
                 OpenTime  = new TimeOnly(6, 0),
@@ -406,7 +408,7 @@ public static class DbSeeder
             new()
             {
                 Id        = 2,
-                Name      = "SportHub Binh Thanh",
+                Name      = "SportHub Bình Thạnh",
                 Address   = "456 Xo Viet Nghe Tinh, Phuong 26, Binh Thanh, TP.HCM",
                 Hotline   = "028 8765 4321",
                 OpenTime  = new TimeOnly(5, 30),
@@ -583,127 +585,86 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────────────────
     private static async Task SeedPricePoliciesAsync(SportHubDbContext db, ILogger logger)
     {
-        if (await db.PricePolicies.AnyAsync())
-        {
-            await EnsureBinhThanhFootballPricePolicyAsync(db, logger);
-            return;
-        }
-
-        logger.LogInformation("Seeding price policies and rule details...");
-
         var effectiveFrom = new DateOnly(2024, 1, 1);
 
         var policyDefs = new[]
         {
-            // (FacilityId, SportId, BasePrice/h, WeekendSurcharge%, PolicyId)
-            (FacId: 1, SportId: 1, Base: 80_000m,  Weekend: 20m, Id: 1),  // Quan 7 – Cau long
-            (FacId: 1, SportId: 2, Base: 120_000m, Weekend: 15m, Id: 2),  // Quan 7 – Pickleball
-            (FacId: 1, SportId: 3, Base: 300_000m, Weekend: 25m, Id: 3),  // Quan 7 – Bong da 5
-            (FacId: 2, SportId: 1, Base: 70_000m,  Weekend: 20m, Id: 4),  // Binh Thanh – Cau long
-            (FacId: 2, SportId: 2, Base: 110_000m, Weekend: 15m, Id: 5),  // Binh Thanh – Pickleball
-            (FacId: 2, SportId: 4, Base: 150_000m, Weekend: 30m, Id: 6),  // Binh Thanh – Tennis
-            (FacId: 2, SportId: 3, Base: 300_000m, Weekend: 25m, Id: 7),  // Binh Thanh – Bong da 5
+            // (FacilityId, SportId, BasePrice/h, WeekendSurcharge%)
+            (FacId: 1, SportId: 1, Base: 80_000m,  Weekend: 20m),  // Quan 7 – Cau long
+            (FacId: 1, SportId: 2, Base: 120_000m, Weekend: 15m),  // Quan 7 – Pickleball
+            (FacId: 1, SportId: 3, Base: 300_000m, Weekend: 25m),  // Quan 7 – Bong da 5
+            (FacId: 1, SportId: 4, Base: 150_000m, Weekend: 30m),  // Quan 7 – Tennis
+            (FacId: 2, SportId: 1, Base: 70_000m,  Weekend: 20m),  // Binh Thanh – Cau long
+            (FacId: 2, SportId: 2, Base: 110_000m, Weekend: 15m),  // Binh Thanh – Pickleball
+            (FacId: 2, SportId: 3, Base: 300_000m, Weekend: 25m),  // Binh Thanh – Bong da 5
+            (FacId: 2, SportId: 4, Base: 150_000m, Weekend: 30m),  // Binh Thanh – Tennis
         };
 
-        var policies = policyDefs.Select(p => new PricePolicy
+        var timeSlots = await db.TimeSlots
+            .AsNoTracking()
+            .OrderBy(slot => slot.SlotIndex)
+            .ToListAsync();
+        if (timeSlots.Count == 0) return;
+
+        var existingPolicies = await db.PricePolicies
+            .Include(policy => policy.PriceRuleDetails)
+            .ToListAsync();
+
+        int createdPolicies = 0;
+        int addedRules = 0;
+
+        foreach (var def in policyDefs)
         {
-            Id                      = p.Id,
-            FacilityId              = p.FacId,
-            SportId                 = p.SportId,
-            BasePrice               = p.Base,
-            WeekendSurchargePercent = p.Weekend,
-            EffectiveFrom           = effectiveFrom,
-            IsActive                = true
-        }).ToList();
+            var policy = existingPolicies.FirstOrDefault(item =>
+                    item.FacilityId == def.FacId &&
+                    item.SportId == def.SportId &&
+                    item.EffectiveFrom == effectiveFrom)
+                ?? existingPolicies.FirstOrDefault(item =>
+                    item.FacilityId == def.FacId &&
+                    item.SportId == def.SportId);
 
-        await db.PricePolicies.AddRangeAsync(policies);
-        await SaveChangesWithIdentityInsertAsync(db, "PricePolicies");
+            if (policy is null)
+            {
+                policy = new PricePolicy
+                {
+                    FacilityId = def.FacId,
+                    SportId = def.SportId,
+                    BasePrice = def.Base,
+                    WeekendSurchargePercent = def.Weekend,
+                    EffectiveFrom = effectiveFrom,
+                    IsActive = true
+                };
+                db.PricePolicies.Add(policy);
+                existingPolicies.Add(policy);
+                createdPolicies++;
+            }
 
-        // PriceRuleDetails: peak = Base * 1.3, off-peak = Base
-        var timeSlots   = await db.TimeSlots.ToListAsync();
-        var ruleDetails = new List<PriceRuleDetail>();
-        int ruleId = 1;
-
-        foreach (var policy in policyDefs)
-        {
-            foreach (var slot in timeSlots)
+            // Chỉ bổ sung quy tắc giá còn thiếu, không ghi đè giá đã được chỉnh trên giao diện.
+            var existingSlotIds = policy.PriceRuleDetails.Select(rule => rule.TimeSlotId).ToHashSet();
+            foreach (var slot in timeSlots.Where(slot => !existingSlotIds.Contains(slot.Id)))
             {
                 bool isPeak = slot.IsDefaultPeak;
                 decimal rate = isPeak
-                    ? Math.Round(policy.Base * 1.3m / 1000m) * 1000m  // round to nearest 1000 VND
-                    : policy.Base;
+                    ? Math.Round(policy.BasePrice * 1.3m / 1000m) * 1000m  // round to nearest 1000 VND
+                    : policy.BasePrice;
 
-                ruleDetails.Add(new PriceRuleDetail
+                policy.PriceRuleDetails.Add(new PriceRuleDetail
                 {
-                    Id         = ruleId++,
-                    PolicyId   = policy.Id,
                     TimeSlotId = slot.Id,
                     HourlyRate = rate,
                     IsPeakHour = isPeak
                 });
+                addedRules++;
             }
         }
 
-        await db.PriceRuleDetails.AddRangeAsync(ruleDetails);
-        await SaveChangesWithIdentityInsertAsync(db, "PriceRuleDetails");
-    }
+        if (createdPolicies == 0 && addedRules == 0) return;
 
-    private static async Task EnsureBinhThanhFootballPricePolicyAsync(SportHubDbContext db, ILogger logger)
-    {
-        const int facilityId = 2;
-        const int sportId = 3;
-        var effectiveFrom = new DateOnly(2024, 1, 1);
-        var policy = await db.PricePolicies.FirstOrDefaultAsync(item =>
-            item.FacilityId == facilityId &&
-            item.SportId == sportId &&
-            item.EffectiveFrom == effectiveFrom);
-
-        if (policy is null)
-        {
-            policy = new PricePolicy
-            {
-                FacilityId = facilityId,
-                SportId = sportId,
-                BasePrice = 300_000m,
-                WeekendSurchargePercent = 25m,
-                EffectiveFrom = effectiveFrom,
-                IsActive = true
-            };
-            await db.PricePolicies.AddAsync(policy);
-            await db.SaveChangesAsync();
-        }
-
-        var timeSlots = await db.TimeSlots.ToListAsync();
-        var existingSlotIds = await db.PriceRuleDetails
-            .Where(rule => rule.PolicyId == policy.Id)
-            .Select(rule => rule.TimeSlotId)
-            .ToListAsync();
-        var missingRules = timeSlots
-            .Where(slot => !existingSlotIds.Contains(slot.Id))
-            .Select(slot =>
-            {
-                var isPeak = slot.IsDefaultPeak;
-                var rate = isPeak
-                    ? Math.Round(policy.BasePrice * 1.3m / 1000m) * 1000m
-                    : policy.BasePrice;
-
-                return new PriceRuleDetail
-                {
-                    PolicyId = policy.Id,
-                    TimeSlotId = slot.Id,
-                    HourlyRate = rate,
-                    IsPeakHour = isPeak
-                };
-            })
-            .ToList();
-
-        if (missingRules.Count == 0) return;
-
-        await db.PriceRuleDetails.AddRangeAsync(missingRules);
         await db.SaveChangesAsync();
         logger.LogInformation(
-            "Ensured five-a-side football pricing at Bình Thạnh with {RuleCount} slot rates.",
-            missingRules.Count);
+            "Ensured seeded pricing data: {PolicyCount} new price policies, {RuleCount} new slot rates.",
+            createdPolicies,
+            addedRules);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1199,113 +1160,594 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
-        if (!await db.Tournaments.AnyAsync(tournament => tournament.Name == "TV1-DEMO-TOURNAMENT"))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // TOURNAMENT FIXTURES (1 OpenReg + 2 Finished with 8 teams, full bracket & ratings)
+    // ─────────────────────────────────────────────────────────────────────────
+    private static readonly string[] LegacySeedTournamentNames =
+    [
+        "TV1-DEMO-TOURNAMENT",
+        "SportHub Badminton Open 2026",
+        "Pickleball Masters Cup 2026",
+        "SportHub Badminton Open Mùa Đông 2026"
+    ];
+
+    private const string FinishedBadmintonName = "SportHub Badminton Championship 2026";
+    private const string FinishedPickleballName = "SportHub Pickleball League 2026";
+    // Giải đang mở đăng ký: Tennis đơn (mỗi đội/người tham gia chỉ cần 1 vận động viên).
+    private const string OpenTennisName = "SportHub Tennis Open Mùa Đông 2026";
+
+    private static readonly string[] DemoPlayerPhones =
+    [
+        "0922222201", "0922222202", "0922222203", "0922222204", "0922222205", "0922222206",
+        "0930000001", "0930000002", "0930000003", "0930000004", "0930000005", "0930000006",
+        "0930000007", "0930000008", "0930000009", "0930000010", "0930000011", "0930000012",
+        "0930000013", "0930000014", "0930000015", "0930000016", "0930000017", "0930000018",
+        "0930000019", "0930000020"
+    ];
+
+    /// <summary>
+    /// Seed dữ liệu giải đấu demo đầy đủ: 1 giải đang mở đăng ký, 2 giải đã kết thúc (8 đội/giải)
+    /// với lịch đấu, tỉ số từng set trong quá khứ và chạy logic tính trình độ/uy tín sau mỗi trận.
+    /// Gọi sau khi đã seed users/players/courts/payment methods.
+    /// </summary>
+    public static async Task SeedTournamentFixturesAsync(IServiceProvider serviceProvider)
+    {
+        using var scope = serviceProvider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SportHubDbContext>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<SportHubDbContext>>();
+        var ratings = scope.ServiceProvider.GetRequiredService<IPlayerRatingService>();
+
+        try
         {
-            var tournament = new Tournament
-            {
-                FacilityId = 2,
-                SportId = 4,
-                Name = "TV1-DEMO-TOURNAMENT",
-                TournamentType = "SingleElimination",
-                RegistrationDeadline = DateTime.UtcNow.AddDays(1),
-                StartDate = today.AddDays(3),
-                EndDate = today.AddDays(3),
-                MaxTeams = 8,
-                EntryFee = 100_000m,
-                PrizeDescription = "Giải mẫu phục vụ kiểm thử lịch sân.",
-                Status = "InProgress",
-                CreatedByStaffId = 3
-            };
-            tournament.Matches.Add(new TournamentMatch
-            {
-                RoundNumber = 1,
-                MatchOrder = 1,
-                CourtId = 13,
-                ScheduledStartTime = today.AddDays(3).ToDateTime(new TimeOnly(18, 0)),
-                Status = "Scheduled"
-            });
-            db.Tournaments.Add(tournament);
+            await SeedTournamentFixturesInternalAsync(db, ratings, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "An error occurred while seeding tournament fixtures.");
+            throw;
+        }
+    }
+
+    private static async Task SeedTournamentFixturesInternalAsync(
+        SportHubDbContext db,
+        IPlayerRatingService ratings,
+        ILogger logger)
+    {
+        await RemoveLegacySeedTournamentsAsync(db, logger);
+
+        var vnpayMethod = await db.PaymentMethods.FirstOrDefaultAsync(method => method.MethodCode == "VNPAY");
+        if (vnpayMethod is null)
+        {
+            vnpayMethod = new PaymentMethod { MethodCode = "VNPAY", MethodName = "VNPay", IsActive = true };
+            db.PaymentMethods.Add(vnpayMethod);
             await db.SaveChangesAsync();
         }
 
-        if (!await db.Tournaments.AnyAsync(tournament => tournament.Name == "SportHub Badminton Open 2026"))
+        var recorderId = await db.Users
+            .Where(user => user.PhoneNumber == "0900000000" || user.PhoneNumber == "0900000001")
+            .OrderBy(user => user.Id)
+            .Select(user => (int?)user.Id)
+            .FirstOrDefaultAsync()
+            ?? await db.Users.OrderBy(user => user.Id).Select(user => user.Id).FirstAsync();
+
+        var players = await LoadTournamentPlayersAsync(db);
+        if (players.Count < 16)
         {
-            var openTournament = new Tournament
-            {
-                FacilityId = 1,
-                SportId = 1,
-                Name = "SportHub Badminton Open 2026",
-                TournamentType = "SingleElimination",
-                RegistrationDeadline = DateTime.UtcNow.AddDays(10),
-                StartDate = today.AddDays(12),
-                EndDate = today.AddDays(14),
-                MaxTeams = 8,
-                EntryFee = 200_000m,
-                PrizeDescription = "Giải Nhất: 5.000.000đ + Cúp vàng | Giải Nhì: 2.500.000đ | Đồng Giải Ba: 1.000.000đ. Điều lệ: Đấu loại trực tiếp 3 set 21 điểm, điểm uy tín đội trưởng >= 60.",
-                Status = "OpenReg",
-                CreatedByStaffId = 2
-            };
-
-            openTournament.Teams.Add(new TournamentTeam
-            {
-                TeamName = "Thunder Smash Q7",
-                SeedNumber = 1,
-                Status = "Approved",
-                Athletes =
-                [
-                    new TournamentAthlete { UserId = 5, IsCaptain = true },
-                    new TournamentAthlete { UserId = 6, IsCaptain = false }
-                ]
-            });
-
-            openTournament.Teams.Add(new TournamentTeam
-            {
-                TeamName = "Golden Shuttle",
-                SeedNumber = 2,
-                Status = "Approved",
-                Athletes =
-                [
-                    new TournamentAthlete { UserId = 7, IsCaptain = true },
-                    new TournamentAthlete { UserId = 9, IsCaptain = false }
-                ]
-            });
-
-            db.Tournaments.Add(openTournament);
-            await db.SaveChangesAsync();
+            logger.LogWarning(
+                "Skip tournament fixtures seeding: need 16 active player profiles, found {PlayerCount}.",
+                players.Count);
+            return;
         }
 
-        if (!await db.Tournaments.AnyAsync(tournament => tournament.Name == "Pickleball Masters Cup 2026"))
+        await SeedSingleEliminationFinishedAsync(db, ratings, logger, players, vnpayMethod.Id, recorderId);
+        await SeedRoundRobinFinishedAsync(db, ratings, logger, players, vnpayMethod.Id, recorderId);
+        await SeedOpenRegistrationTournamentAsync(db, logger, players, vnpayMethod.Id, recorderId);
+    }
+
+    private static async Task RemoveLegacySeedTournamentsAsync(SportHubDbContext db, ILogger logger)
+    {
+        var legacy = await db.Tournaments
+            .Where(tournament => LegacySeedTournamentNames.Contains(tournament.Name))
+            .ToListAsync();
+        if (legacy.Count == 0) return;
+
+        foreach (var tournament in legacy)
         {
-            var pbTournament = new Tournament
+            var tournamentId = tournament.Id;
+            var teamIds = await db.TournamentTeams
+                .Where(team => team.TournamentId == tournamentId)
+                .Select(team => team.Id)
+                .ToListAsync();
+            var matchIds = await db.TournamentMatches
+                .Where(match => match.TournamentId == tournamentId)
+                .Select(match => match.Id)
+                .ToListAsync();
+
+            if (matchIds.Count > 0)
             {
-                FacilityId = 1,
-                SportId = 2,
-                Name = "Pickleball Masters Cup 2026",
-                TournamentType = "RoundRobin",
-                RegistrationDeadline = DateTime.UtcNow.AddDays(7),
-                StartDate = today.AddDays(9),
-                EndDate = today.AddDays(10),
-                MaxTeams = 16,
-                EntryFee = 150_000m,
-                PrizeDescription = "Giải Nhất: 3.000.000đ + Vợt Pickleball Pro | Giải Nhì: 1.500.000đ. Điều lệ: Thi đấu vòng tròn tính điểm bảng, chọn 4 đội cao điểm nhất vào bán kết.",
-                Status = "OpenReg",
-                CreatedByStaffId = 2
+                var histories = await db.SkillRatingHistories
+                    .Where(history => history.TournamentMatchId != null && matchIds.Contains(history.TournamentMatchId.Value))
+                    .ToListAsync();
+                if (histories.Count > 0) db.SkillRatingHistories.RemoveRange(histories);
+
+                await db.Set<TournamentMatchSet>()
+                    .Where(set => matchIds.Contains(set.MatchId))
+                    .ExecuteDeleteAsync();
+            }
+
+            if (teamIds.Count > 0)
+            {
+                var payments = await db.PaymentTransactions
+                    .Where(payment => payment.TournamentTeamId != null && teamIds.Contains(payment.TournamentTeamId.Value))
+                    .ToListAsync();
+                if (payments.Count > 0) db.PaymentTransactions.RemoveRange(payments);
+            }
+
+            if (matchIds.Count > 0)
+            {
+                var matches = await db.TournamentMatches
+                    .Where(match => match.TournamentId == tournamentId)
+                    .ToListAsync();
+                db.TournamentMatches.RemoveRange(matches);
+            }
+
+            await db.SaveChangesAsync();
+
+            if (teamIds.Count > 0)
+            {
+                var athletes = await db.TournamentAthletes
+                    .Where(athlete => teamIds.Contains(athlete.TeamId))
+                    .ToListAsync();
+                if (athletes.Count > 0) db.TournamentAthletes.RemoveRange(athletes);
+                var teams = await db.TournamentTeams
+                    .Where(team => team.TournamentId == tournamentId)
+                    .ToListAsync();
+                db.TournamentTeams.RemoveRange(teams);
+                await db.SaveChangesAsync();
+            }
+
+            db.Tournaments.Remove(tournament);
+            await db.SaveChangesAsync();
+            logger.LogInformation("Removed legacy seeded tournament '{Name}' (id {Id}).", tournament.Name, tournamentId);
+        }
+    }
+
+    private static async Task<List<User>> LoadTournamentPlayersAsync(SportHubDbContext db)
+    {
+        var candidates = await db.Users
+            .Include(user => user.PlayerProfile)
+            .Where(user => user.IsActive && user.PlayerProfile != null)
+            .ToListAsync();
+
+        var ordered = new List<User>();
+        foreach (var phone in DemoPlayerPhones)
+        {
+            var found = candidates.FirstOrDefault(user => user.PhoneNumber == phone);
+            if (found is not null && ordered.All(user => user.Id != found.Id))
+                ordered.Add(found);
+        }
+
+        if (ordered.Count < 16)
+        {
+            foreach (var extra in candidates.OrderBy(user => user.Id))
+            {
+                if (ordered.Count >= 16) break;
+                if (ordered.All(user => user.Id != extra.Id))
+                    ordered.Add(extra);
+            }
+        }
+        return ordered;
+    }
+
+    private static List<User> SlicePlayers(IReadOnlyList<User> players, int start, int count)
+    {
+        var result = new List<User>(count);
+        for (var i = 0; i < count; i++)
+            result.Add(players[(start + i) % players.Count]);
+        return result;
+    }
+
+    private static async Task AddConfirmedTeamPaymentsAsync(
+        SportHubDbContext db,
+        Tournament tournament,
+        IReadOnlyCollection<TournamentTeam> teams,
+        int paymentMethodId,
+        int recorderId,
+        string prefix)
+    {
+        if (tournament.EntryFee <= 0 || teams.Count == 0) return;
+        var existingTeamIds = await db.PaymentTransactions
+            .Where(transaction => transaction.TournamentTeamId != null &&
+                teams.Select(team => team.Id).Contains(transaction.TournamentTeamId.Value) &&
+                transaction.TransactionType == PaymentTransactionType.Payment &&
+                transaction.Status == PaymentStatus.Confirmed)
+            .Select(transaction => transaction.TournamentTeamId!.Value)
+            .ToListAsync();
+        var existing = existingTeamIds.ToHashSet();
+
+        foreach (var team in teams.Where(team => !existing.Contains(team.Id)))
+        {
+            var createdAt = tournament.RegistrationDeadline.AddDays(-2);
+            db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                TournamentTeamId = team.Id,
+                PaymentMethodId = paymentMethodId,
+                Amount = tournament.EntryFee,
+                ReferenceCode = $"{prefix}{team.Id:D5}",
+                ProviderTransactionId = $"VNP{team.Id:D7}",
+                ProviderTransactionDate = createdAt,
+                Status = PaymentStatus.Confirmed,
+                ProcessedAt = createdAt.AddMinutes(5),
+                TransactionType = PaymentTransactionType.Payment,
+                StaffVerifierId = recorderId,
+                CreatedAt = createdAt
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<List<int>> GetActiveCourtIdsAsync(
+        SportHubDbContext db, int facilityId, int sportId)
+        => await db.Courts
+            .AsNoTracking()
+            .Where(court => court.FacilityId == facilityId && court.SportId == sportId && court.IsActive)
+            .OrderBy(court => court.Id)
+            .Select(court => court.Id)
+            .ToListAsync();
+
+    private static async Task<List<TournamentTeam>> CreateTeamsAsync(
+        SportHubDbContext db,
+        Tournament tournament,
+        IReadOnlyList<string> teamNames,
+        IReadOnlyList<User> players,
+        bool approved,
+        DateTime registrationDate,
+        int athletesPerTeam = 2)
+    {
+        athletesPerTeam = Math.Clamp(athletesPerTeam, 1, 2);
+        var teams = new List<TournamentTeam>();
+        for (var i = 0; i < teamNames.Count; i++)
+        {
+            var team = new TournamentTeam
+            {
+                TournamentId = tournament.Id,
+                TeamName = teamNames[i],
+                SeedNumber = i + 1,
+                Status = approved ? "Approved" : "Registered",
+                RegistrationDate = registrationDate.AddHours(-i)
+            };
+            if (athletesPerTeam == 1)
+            {
+                // Môn đơn: mỗi người tham gia là 1 "đội" với duy nhất 1 vận động viên.
+                var solo = players[i % players.Count];
+                team.Athletes.Add(new TournamentAthlete { UserId = solo.Id, IsCaptain = true });
+            }
+            else
+            {
+                var first = players[(i * 2) % players.Count];
+                var second = players[(i * 2 + 1) % players.Count];
+                team.Athletes.Add(new TournamentAthlete { UserId = first.Id, IsCaptain = true });
+                if (second.Id != first.Id)
+                    team.Athletes.Add(new TournamentAthlete { UserId = second.Id, IsCaptain = false });
+            }
+            teams.Add(team);
+        }
+        await db.TournamentTeams.AddRangeAsync(teams);
+        await db.SaveChangesAsync();
+        return teams;
+    }
+
+    private static void AddMatchSets(
+        TournamentMatch match,
+        bool team1Wins,
+        int variation,
+        int recorderId,
+        DateTime recordedAt)
+    {
+        var straightSets = variation % 3 == 0;
+        var winnerGames = straightSets
+            ? new[]
+            {
+                (Winner: 21, Loser: 14 + variation % 5),
+                (Winner: 21, Loser: 16 + variation % 4)
+            }
+            : new[]
+            {
+                (Winner: 21, Loser: 18 - variation % 4),
+                (Winner: 14 + variation % 4, Loser: 21),
+                (Winner: 21, Loser: 15 + variation % 5)
             };
 
-            pbTournament.Teams.Add(new TournamentTeam
+        for (var i = 0; i < winnerGames.Length; i++)
+        {
+            var (winnerPoints, loserPoints) = winnerGames[i];
+            var team1Points = team1Wins ? winnerPoints : loserPoints;
+            var team2Points = team1Wins ? loserPoints : winnerPoints;
+            // Keep each set non-draw and above minimum valid winning score.
+            if (team1Points == team2Points) team2Points += 1;
+            match.Sets.Add(new TournamentMatchSet
             {
-                TeamName = "Saigon Dinkers",
-                SeedNumber = 1,
-                Status = "Approved",
-                Athletes =
-                [
-                    new TournamentAthlete { UserId = 8, IsCaptain = true }
-                ]
+                SetNumber = i + 1,
+                Team1Points = team1Points,
+                Team2Points = team2Points,
+                RecordedByUserId = recorderId,
+                RecordedAt = recordedAt.AddMinutes(15 * (i + 1))
             });
-
-            db.Tournaments.Add(pbTournament);
-            await db.SaveChangesAsync();
         }
+    }
+
+    private static void CompleteMatch(
+        TournamentMatch match,
+        bool team1Wins,
+        int variation,
+        int recorderId,
+        DateTime recordedAt)
+    {
+        AddMatchSets(match, team1Wins, variation, recorderId, recordedAt);
+        var team1Sets = match.Sets.Count(set => set.Team1Points > set.Team2Points);
+        var team2Sets = match.Sets.Count - team1Sets;
+        match.WinnerTeamId = team1Wins ? match.Team1Id : match.Team2Id;
+        match.Status = "Completed";
+        match.ScoreSummary = $"{team1Sets}-{team2Sets} ({string.Join(", ", match.Sets.OrderBy(set => set.SetNumber).Select(set => $"{set.Team1Points}-{set.Team2Points}"))})";
+    }
+
+    private static async Task ApplyMissingTournamentRatingsAsync(
+        SportHubDbContext db,
+        IPlayerRatingService ratings,
+        int tournamentId,
+        ILogger logger)
+    {
+        var matchIds = await db.TournamentMatches
+            .AsNoTracking()
+            .Where(match => match.TournamentId == tournamentId && match.Status == "Completed")
+            .OrderBy(match => match.RoundNumber)
+            .ThenBy(match => match.MatchOrder)
+            .Select(match => match.Id)
+            .ToListAsync();
+        if (matchIds.Count == 0) return;
+
+        var histories = await db.SkillRatingHistories
+            .AsNoTracking()
+            .Where(history => history.TournamentMatchId != null && matchIds.Contains(history.TournamentMatchId.Value))
+            .Select(history => new { MatchId = history.TournamentMatchId!.Value, history.ChangeReason })
+            .ToListAsync();
+        var rated = histories
+            .Where(history => !(history.ChangeReason ?? string.Empty).StartsWith(SkillRatingPolicy.FlaggedReasonPrefix, StringComparison.Ordinal))
+            .Select(history => history.MatchId)
+            .ToHashSet();
+
+        foreach (var matchId in matchIds.Where(id => !rated.Contains(id)))
+        {
+            try
+            {
+                await ratings.ApplyTournamentMatchAsync(matchId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not apply skill rating for seeded tournament match {MatchId}.", matchId);
+            }
+        }
+    }
+
+    private static async Task SeedSingleEliminationFinishedAsync(
+        SportHubDbContext db,
+        IPlayerRatingService ratings,
+        ILogger logger,
+        IReadOnlyList<User> allPlayers,
+        int paymentMethodId,
+        int recorderId)
+    {
+        var existing = await db.Tournaments.FirstOrDefaultAsync(tournament => tournament.Name == FinishedBadmintonName);
+        if (existing is not null)
+        {
+            await ApplyMissingTournamentRatingsAsync(db, ratings, existing.Id, logger);
+            return;
+        }
+
+        var startDate = new DateOnly(2026, 10, 17);
+        var endDate = new DateOnly(2026, 10, 19);
+        var registrationDeadline = new DateTime(2026, 10, 10, 10, 0, 0, DateTimeKind.Utc);
+        var tournament = new Tournament
+        {
+            FacilityId = 1,
+            SportId = 1,
+            Name = FinishedBadmintonName,
+            TournamentType = "SingleElimination",
+            RegistrationDeadline = registrationDeadline,
+            StartDate = startDate,
+            EndDate = endDate,
+            MaxTeams = 8,
+            EntryFee = 200_000m,
+            PrizeDescription = "Giải Nhất: 5.000.000đ + Cúp vàng | Giải Nhì: 2.500.000đ | Đồng Giải Ba: 1.000.000đ. Điều lệ: Đấu loại trực tiếp best-of-3, mỗi set 21 điểm, đội thắng 2 set đi tiếp.",
+            Status = "Finished",
+            CreatedByStaffId = recorderId,
+            CreatedAt = registrationDeadline.AddDays(-7),
+            BracketVersion = 1
+        };
+        db.Tournaments.Add(tournament);
+        await db.SaveChangesAsync();
+
+        var teamNames = new[]
+        {
+            "Thunder Smash Q7", "Golden Shuttle", "Saigon Smashers", "Bình Thạnh Badminton",
+            "Phoenix Racket", "Sunrise Shuttlecock", "District 7 Aces", "Redwood Rally"
+        };
+        var players = SlicePlayers(allPlayers, 0, 16);
+        var teams = await CreateTeamsAsync(db, tournament, teamNames, players, approved: true, registrationDeadline.AddDays(-5));
+        await AddConfirmedTeamPaymentsAsync(db, tournament, teams, paymentMethodId, recorderId, "TNSE");
+
+        var teamIds = teams.OrderBy(team => team.SeedNumber).Select(team => team.Id).ToList();
+        var seedByTeamId = teams.ToDictionary(team => team.Id, team => team.SeedNumber ?? int.MaxValue);
+        var courtIds = await GetActiveCourtIdsAsync(db, tournament.FacilityId, tournament.SportId);
+        var matches = BinaryBracketGenerator.Generate(tournament.Id, teamIds);
+
+        foreach (var roundGroup in matches.GroupBy(match => match.RoundNumber).OrderBy(group => group.Key))
+        {
+            var roundDate = startDate.AddDays(Math.Min(roundGroup.Key - 1, 2));
+            var slotHour = 17;
+            foreach (var match in roundGroup.OrderBy(match => match.MatchOrder))
+            {
+                match.CourtId = courtIds.Count > 0 ? courtIds[(match.MatchOrder - 1) % courtIds.Count] : null;
+                match.ScheduledStartTime = roundDate.ToDateTime(new TimeOnly(Math.Min(slotHour, 22), 0));
+                slotHour++;
+                if (match.Team1Id is null || match.Team2Id is null)
+                {
+                    match.Status = "Walkover";
+                    if (match.WinnerTeamId is not null)
+                        BinaryBracketGenerator.Advance(matches, match);
+                    continue;
+                }
+
+                var team1Seed = seedByTeamId[match.Team1Id.Value];
+                var team2Seed = seedByTeamId[match.Team2Id.Value];
+                var team1Wins = team1Seed <= team2Seed;
+                CompleteMatch(match, team1Wins, match.RoundNumber * 10 + match.MatchOrder, recorderId,
+                    match.ScheduledStartTime.Value.AddHours(1));
+                BinaryBracketGenerator.Advance(matches, match);
+            }
+        }
+
+        await db.TournamentMatches.AddRangeAsync(matches);
+        tournament.BracketVersion = 1 + matches.Sum(match => match.Sets.Count);
+        await db.SaveChangesAsync();
+
+        await ApplyMissingTournamentRatingsAsync(db, ratings, tournament.Id, logger);
+        logger.LogInformation("Seeded finished single-elimination tournament '{Name}' with {MatchCount} matches.",
+            tournament.Name, matches.Count);
+    }
+
+    private static async Task SeedRoundRobinFinishedAsync(
+        SportHubDbContext db,
+        IPlayerRatingService ratings,
+        ILogger logger,
+        IReadOnlyList<User> allPlayers,
+        int paymentMethodId,
+        int recorderId)
+    {
+        var existing = await db.Tournaments.FirstOrDefaultAsync(tournament => tournament.Name == FinishedPickleballName);
+        if (existing is not null)
+        {
+            await ApplyMissingTournamentRatingsAsync(db, ratings, existing.Id, logger);
+            return;
+        }
+
+        var startDate = new DateOnly(2026, 11, 14);
+        var endDate = new DateOnly(2026, 11, 16);
+        var registrationDeadline = new DateTime(2026, 11, 7, 10, 0, 0, DateTimeKind.Utc);
+        var tournament = new Tournament
+        {
+            FacilityId = 1,
+            SportId = 2,
+            Name = FinishedPickleballName,
+            TournamentType = "RoundRobin",
+            RegistrationDeadline = registrationDeadline,
+            StartDate = startDate,
+            EndDate = endDate,
+            MaxTeams = 8,
+            EntryFee = 150_000m,
+            PrizeDescription = "Giải Nhất: 3.000.000đ + Vợt Pickleball Pro | Giải Nhì: 1.500.000đ. Điều lệ: Thi đấu vòng tròn một lượt, mỗi cặp gặp nhau 1 lần, best-of-3, xếp hạng theo số trận thắng, hiệu số set và hiệu số điểm.",
+            Status = "Finished",
+            CreatedByStaffId = recorderId,
+            CreatedAt = registrationDeadline.AddDays(-6),
+            BracketVersion = 1
+        };
+        db.Tournaments.Add(tournament);
+        await db.SaveChangesAsync();
+
+        var teamNames = new[]
+        {
+            "Saigon Dinkers", "Pickleball Warriors", "Quận 7 Spin Masters", "Bình Thạnh Smashers",
+            "Golden Paddle", "Sài Gòn Volley", "The Kitchen Kings", "Sunset Court Club"
+        };
+        var players = SlicePlayers(allPlayers, 6, 16);
+        var teams = await CreateTeamsAsync(db, tournament, teamNames, players, approved: true, registrationDeadline.AddDays(-4));
+        await AddConfirmedTeamPaymentsAsync(db, tournament, teams, paymentMethodId, recorderId, "TNRR");
+
+        var teamIds = teams.OrderBy(team => team.SeedNumber).Select(team => team.Id).ToList();
+        var seedByTeamId = teams.ToDictionary(team => team.Id, team => team.SeedNumber ?? int.MaxValue);
+        var courtIds = await GetActiveCourtIdsAsync(db, tournament.FacilityId, tournament.SportId);
+        var matches = RoundRobinGenerator.Generate(tournament.Id, teamIds);
+
+        foreach (var match in matches.OrderBy(match => match.RoundNumber).ThenBy(match => match.MatchOrder))
+        {
+            var dayOffset = Math.Min((match.RoundNumber - 1) / 3, 2);
+            var roundDate = startDate.AddDays(dayOffset);
+            var courtCount = Math.Max(1, courtIds.Count);
+            var slotIndex = (match.MatchOrder - 1) / courtCount;
+            var hour = Math.Min(17 + slotIndex, 22);
+            match.CourtId = courtIds.Count > 0 ? courtIds[(match.MatchOrder - 1) % courtIds.Count] : null;
+            match.ScheduledStartTime = roundDate.ToDateTime(new TimeOnly(hour, 0));
+
+            if (match.Team1Id is null || match.Team2Id is null)
+            {
+                match.Status = "Walkover";
+                continue;
+            }
+
+            var team1Seed = seedByTeamId[match.Team1Id.Value];
+            var team2Seed = seedByTeamId[match.Team2Id.Value];
+            var variation = match.RoundNumber * 7 + match.MatchOrder * 3;
+            var upset = variation % 5 == 0;
+            var lowerSeedWins = team1Seed <= team2Seed;
+            var team1Wins = upset ? !lowerSeedWins : lowerSeedWins;
+            CompleteMatch(match, team1Wins, variation, recorderId, match.ScheduledStartTime.Value.AddHours(1));
+        }
+
+        await db.TournamentMatches.AddRangeAsync(matches);
+        tournament.BracketVersion = 1 + matches.Sum(match => match.Sets.Count);
+        await db.SaveChangesAsync();
+
+        await ApplyMissingTournamentRatingsAsync(db, ratings, tournament.Id, logger);
+        logger.LogInformation("Seeded finished round-robin tournament '{Name}' with {MatchCount} matches.",
+            tournament.Name, matches.Count);
+    }
+
+    private static async Task SeedOpenRegistrationTournamentAsync(
+        SportHubDbContext db,
+        ILogger logger,
+        IReadOnlyList<User> allPlayers,
+        int paymentMethodId,
+        int recorderId)
+    {
+        if (await db.Tournaments.AnyAsync(tournament => tournament.Name == OpenTennisName)) return;
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var startDate = today.AddDays(14);
+        var endDate = today.AddDays(16);
+        var registrationDeadline = DateTime.UtcNow.AddDays(10);
+        var tournament = new Tournament
+        {
+            // Tennis đơn tại SportHub Bình Thạnh (sân Tennis 13–14): mỗi người tham gia là 1 đội 1 vận động viên.
+            FacilityId = 2,
+            SportId = 4,
+            Name = OpenTennisName,
+            TournamentType = "SingleElimination",
+            RegistrationDeadline = registrationDeadline,
+            StartDate = startDate,
+            EndDate = endDate,
+            MaxTeams = 8,
+            EntryFee = 200_000m,
+            PrizeDescription = "Giải Nhất: 5.000.000đ + Cúp vàng | Giải Nhì: 2.500.000đ | Đồng Giải Ba: 1.000.000đ. Điều lệ: Tennis đơn (1 người tham gia/đội), đấu loại trực tiếp best-of-3, mỗi set 21 điểm, điểm uy tín đội trưởng >= 60.",
+            Status = "OpenReg",
+            CreatedByStaffId = recorderId,
+            CreatedAt = DateTime.UtcNow.AddDays(-2),
+            BracketVersion = 0
+        };
+        db.Tournaments.Add(tournament);
+        await db.SaveChangesAsync();
+
+        var teamNames = new[]
+        {
+            "Tennis Ace Quận 7", "Sài Gòn Baseline", "Bình Thạnh Forehand", "Mùa Đông Volley"
+        };
+        var players = SlicePlayers(allPlayers, 2, 4);
+        var teams = await CreateTeamsAsync(db, tournament, teamNames, players, approved: true,
+            DateTime.UtcNow.AddDays(-1), athletesPerTeam: 1);
+        await AddConfirmedTeamPaymentsAsync(db, tournament, teams, paymentMethodId, recorderId, "TNOP");
+        logger.LogInformation("Seeded open-registration tennis singles tournament '{Name}' with {TeamCount} approved teams (1 athlete each).",
+            tournament.Name, teams.Count);
     }
 
     private static async Task SeedAdditionalBookingFixturesAsync(SportHubDbContext db, ILogger logger)

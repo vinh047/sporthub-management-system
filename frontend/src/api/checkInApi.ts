@@ -8,6 +8,7 @@ export interface CheckInItem {
   customerName: string;
   phone: string | null;
   courtName: string;
+  playDate: string;    // "2026-12-14"
   startTime: string;   // "17:00:00"
   endTime: string;
   bookingStatus: string;

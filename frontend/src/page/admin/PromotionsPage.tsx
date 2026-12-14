@@ -188,8 +188,7 @@ export default function PromotionsPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       <header>
-        <p className="text-sm font-medium text-red-700">UC22 · Chiến dịch & voucher</p>
-        <h2 className="mt-1 text-xl font-bold sm:text-2xl">Khuyến mãi</h2>
+        <h2 className="text-xl font-bold sm:text-2xl">Khuyến mãi</h2>
         <p className="mt-1 text-sm text-gray-500">Tạo, sửa, bật/tắt mã giảm giá phần trăm/số tiền, giới hạn sử dụng và ưu đãi giờ thấp điểm.</p>
       </header>
 

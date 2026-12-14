@@ -26,4 +26,4 @@ export const socialTicketApi = {
     requestData(axiosInstance.post<ApiResponse<SocialVnPayPaymentLink>>(`/payment/social-tickets/${id}/vnpay`)),
   cancel: async (id: number) => (await axiosInstance.post<SocialTicket>(`${root}/${id}/cancel`)).data,
 };
-export const ticketStatus = (status: string) => ({PendingPayment:'Chờ thanh toán', Confirmed:'Đã xác nhận', Cancelled:'Đã hủy', CancelledLate:'Đã hủy sát giờ', Expired:'Hết hạn giữ chỗ', CheckedIn:'Đã check-in', NoShow:'Vắng mặt'}[status] ?? status);
+export const ticketStatus = (status: string) => ({PendingPayment:'Chờ thanh toán', Confirmed:'Đã thanh toán', Cancelled:'Đã hủy', CancelledLate:'Đã hủy sát giờ', Expired:'Hết hạn giữ chỗ', CheckedIn:'Đã check-in', NoShow:'Vắng mặt'}[status] ?? status);

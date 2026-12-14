@@ -1,8 +1,10 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.Tournament;
 using SportHub.Application.Interfaces.Repositories;
 using SportHub.Application.Interfaces.Services;
+using SportHub.Domain.Entities.Player;
 using SportHub.Domain.Entities.Tournament;
 using SportHub.Domain.Enums;
 using SportHub.Domain.Exceptions;
@@ -13,13 +15,17 @@ public class TournamentBracketService(
     IUnitOfWork uow,
     ITournamentNotifier notifier,
     IPlayerRatingService? ratings = null,
-    ILogger<TournamentBracketService>? logger = null) : ITournamentBracketService
+    ILogger<TournamentBracketService>? logger = null,
+    INotificationService? notifications = null) : ITournamentBracketService
 {
     public const string SeedingRegistration = "Registration";
     public const string SeedingRandom = "Random";
     public const string SeedingSkillRating = "SkillRating";
+    public const string ForfeitStatus = "Forfeit";
     private const string SingleElimination = "SingleElimination";
     private const string RoundRobin = "RoundRobin";
+    private const int ForfeitReputationPenalty = -10;
+    private const int MaxForfeitReasonLength = 200;
     private static readonly TimeSpan MatchDuration = TimeSpan.FromMinutes(60);
 
     public async Task<TournamentBracketDto> GetAsync(int tournamentId)
@@ -116,10 +122,27 @@ public class TournamentBracketService(
             if (tournament.BracketVersion != request.ExpectedVersion)
                 throw new ConflictException("Nhánh đấu vừa thay đổi. Tải lại trước khi nhập điểm.");
             if (tournament.TournamentType is not (SingleElimination or RoundRobin) || tournament.Status is not ("DrawCompleted" or "InProgress") ||
-                match.Status is "Completed" or "Walkover")
+                match.Status is "Completed" or "Walkover" or ForfeitStatus)
                 throw new ConflictException("Trận đấu đã khóa kết quả hoặc giải không còn nhận điểm.");
             if (match.Team1Id is null || match.Team2Id is null)
                 throw new ConflictException("Chưa xác định đủ hai đội cho trận đấu.");
+            // Đội đã bị loại/rút nhưng vẫn còn trong trận chưa đấu (VD: đã vào vòng sau trước khi bị loại):
+            // tự động xử thắng cho đối thủ thay vì cho nhập tỉ số.
+            var disqualifiedTeam = tournament.Teams.FirstOrDefault(t =>
+                (t.Id == match.Team1Id || t.Id == match.Team2Id) && t.Status is "Disqualified" or "Withdrawn");
+            if (disqualifiedTeam is not null)
+            {
+                var opponentId = match.Team1Id == disqualifiedTeam.Id ? match.Team2Id!.Value : match.Team1Id!.Value;
+                MatchAsForfeit(match, opponentId, "Thắng do đối thủ bị loại");
+                tournament.Status = "InProgress";
+                AdvanceOrFinish(tournament, match);
+                tournament.BracketVersion++;
+                await uow.SaveChangesAsync();
+                await uow.CommitTransactionAsync();
+                var forfeitResult = Map(tournament);
+                await notifier.BracketUpdatedAsync(forfeitResult);
+                return forfeitResult;
+            }
             if (existing is not null || setNumber != match.Sets.Count + 1)
                 throw new ConflictException("Nhập tuần tự từng set. Set đã xác nhận không được ghi đè.");
             match.Sets.Add(new TournamentMatchSet
@@ -140,7 +163,7 @@ public class TournamentBracketService(
                 if (tournament.TournamentType == RoundRobin)
                 {
                     // Vòng tròn: không có nhánh; giải kết thúc khi mọi trận đã có kết quả.
-                    if (tournament.Matches.All(m => m.Status is "Completed" or "Walkover"))
+                    if (tournament.Matches.All(m => m.Status is "Completed" or "Walkover" or ForfeitStatus))
                         tournament.Status = "Finished";
                 }
                 else
@@ -175,6 +198,207 @@ public class TournamentBracketService(
             }
         }
         return result;
+    }
+
+    public async Task<TournamentBracketDto> ForfeitMatchAsync(int tournamentId, int matchId,
+        ForfeitMatchRequest request, int userId, bool isAdmin)
+    {
+        await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+        TournamentBracketDto result;
+        Tournament? forfeitTournament = null;
+        TournamentTeam? forfeitingTeam = null;
+        TournamentTeam? opponentTeam = null;
+        try
+        {
+            var tournament = await LoadAsync(tournamentId);
+            await EnsureStaffAsync(tournament, userId, isAdmin);
+            var match = tournament.Matches.SingleOrDefault(m => m.Id == matchId)
+                ?? throw new NotFoundException("Trận đấu", matchId);
+            if (tournament.TournamentType is not (SingleElimination or RoundRobin))
+                throw new ValidationException(["Thể thức giải không hỗ trợ xử bỏ thi."]);
+            if (tournament.BracketVersion != request.ExpectedVersion)
+                throw new ConflictException("Nhánh đấu vừa thay đổi. Tải lại trước khi xử bỏ thi.");
+            if (tournament.Status is not ("DrawCompleted" or "InProgress") || match.Status is "Completed" or "Walkover" or ForfeitStatus)
+                throw new ConflictException("Trận đấu đã khóa kết quả hoặc giải không còn nhận xử bỏ thi.");
+            if (match.Team1Id is null || match.Team2Id is null)
+                throw new ConflictException("Chưa xác định đủ hai đội cho trận đấu.");
+            if (request.ForfeitingTeamId != match.Team1Id && request.ForfeitingTeamId != match.Team2Id)
+                throw new ValidationException(["Đội bỏ thi không thuộc trận đấu này."]);
+
+            forfeitingTeam = tournament.Teams.SingleOrDefault(t => t.Id == request.ForfeitingTeamId)
+                ?? throw new NotFoundException("Đội thi đấu", request.ForfeitingTeamId);
+            var winnerId = request.ForfeitingTeamId == match.Team1Id ? match.Team2Id : match.Team1Id;
+            opponentTeam = tournament.Teams.SingleOrDefault(t => t.Id == winnerId);
+
+            var reason = NormalizeReason(request.Reason);
+            MatchAsForfeit(match, winnerId.Value, reason is null ? "Thắng do đối thủ bỏ thi" : $"Thắng do đối thủ bỏ thi ({reason})");
+            tournament.Status = "InProgress";
+            AdvanceOrFinish(tournament, match);
+            ApplyForfeitPenalty(tournament, forfeitingTeam,
+                $"Bỏ thi trận #{match.Id} giải {tournament.Name}");
+            tournament.BracketVersion++;
+            await uow.SaveChangesAsync();
+            await uow.CommitTransactionAsync();
+            result = Map(tournament);
+            forfeitTournament = tournament;
+        }
+        catch
+        {
+            await uow.RollbackTransactionAsync();
+            throw;
+        }
+
+        await notifier.BracketUpdatedAsync(result);
+        if (forfeitTournament is not null && forfeitingTeam is not null)
+        {
+            await NotifyCaptainAsync(forfeitingTeam, "TOURNAMENT_TEAM_FORFEIT", new Dictionary<string, string>
+            {
+                ["TeamName"] = forfeitingTeam.TeamName,
+                ["OpponentName"] = opponentTeam?.TeamName ?? "đối thủ",
+                ["TournamentName"] = forfeitTournament.Name,
+                ["PenaltyPoints"] = (-ForfeitReputationPenalty).ToString()
+            });
+        }
+        return result;
+    }
+
+    public async Task<TournamentBracketDto> DisqualifyTeamAsync(int tournamentId, int teamId,
+        DisqualifyTeamRequest request, int userId, bool isAdmin)
+    {
+        await uow.BeginTransactionAsync(IsolationLevel.Serializable);
+        TournamentBracketDto result;
+        Tournament? disqualifiedTournament = null;
+        TournamentTeam? disqualifiedTeam = null;
+        string? normalizedReason;
+        try
+        {
+            var tournament = await LoadAsync(tournamentId);
+            await EnsureStaffAsync(tournament, userId, isAdmin);
+            if (tournament.Status == "Finished")
+                throw new ConflictException("Giải đấu đã kết thúc, không thể loại đội.");
+            var team = tournament.Teams.SingleOrDefault(t => t.Id == teamId)
+                ?? throw new NotFoundException("Đội thi đấu", teamId);
+            if (team.Status == "Disqualified")
+                throw new ConflictException("Đội này đã bị loại trước đó.");
+            if (team.Status == "Withdrawn")
+                throw new ConflictException("Đội đã rút khỏi giải, không thể loại.");
+
+            normalizedReason = NormalizeReason(request.Reason);
+            team.Status = "Disqualified";
+
+            // Các trận còn lại của đội (kể cả trận vòng sau nếu đội đã đi tiếp) xử thua cho đối thủ.
+            var pendingMatches = tournament.Matches
+                .Where(m => m.Status is not ("Completed" or "Walkover" or ForfeitStatus))
+                .Where(m => m.Team1Id == team.Id || m.Team2Id == team.Id)
+                .Where(m => m.Team1Id is not null && m.Team2Id is not null)
+                .OrderBy(m => m.RoundNumber).ThenBy(m => m.MatchOrder)
+                .ToList();
+            foreach (var match in pendingMatches)
+            {
+                var winnerId = match.Team1Id == team.Id ? match.Team2Id!.Value : match.Team1Id!.Value;
+                MatchAsForfeit(match, winnerId,
+                    "Thắng do đối thủ bị loại" + (normalizedReason is null ? string.Empty : $" ({normalizedReason})"));
+                AdvanceOrFinish(tournament, match);
+            }
+            if (pendingMatches.Count > 0)
+            {
+                tournament.Status = "InProgress";
+                if (tournament.Matches.All(m => m.Status is "Completed" or "Walkover" or ForfeitStatus))
+                    tournament.Status = "Finished";
+                tournament.BracketVersion++;
+            }
+            ApplyForfeitPenalty(tournament, team,
+                $"Bị loại khỏi giải {tournament.Name}" + (normalizedReason is null ? string.Empty : $": {normalizedReason}"));
+            await uow.SaveChangesAsync();
+            await uow.CommitTransactionAsync();
+            result = Map(tournament);
+            disqualifiedTournament = tournament;
+            disqualifiedTeam = team;
+        }
+        catch
+        {
+            await uow.RollbackTransactionAsync();
+            throw;
+        }
+
+        if (disqualifiedTournament is not null && disqualifiedTeam is not null)
+        {
+            await notifier.BracketUpdatedAsync(result);
+            await NotifyCaptainAsync(disqualifiedTeam, "TOURNAMENT_TEAM_DISQUALIFIED", new Dictionary<string, string>
+            {
+                ["TeamName"] = disqualifiedTeam.TeamName,
+                ["TournamentName"] = disqualifiedTournament.Name,
+                ["ReasonText"] = normalizedReason is null ? string.Empty : $" (lý do: {normalizedReason})",
+                ["PenaltyPoints"] = (-ForfeitReputationPenalty).ToString()
+            });
+        }
+        return result;
+    }
+
+    private static void MatchAsForfeit(TournamentMatch match, int winnerTeamId, string summary)
+    {
+        match.Status = ForfeitStatus;
+        match.WinnerTeamId = winnerTeamId;
+        match.ScoreSummary = summary;
+        match.Sets.Clear();
+    }
+
+    private void AdvanceOrFinish(Tournament tournament, TournamentMatch match)
+    {
+        if (tournament.TournamentType == RoundRobin)
+        {
+            if (tournament.Matches.All(m => m.Status is "Completed" or "Walkover" or ForfeitStatus))
+                tournament.Status = "Finished";
+            return;
+        }
+        BinaryBracketGenerator.Advance(tournament.Matches, match);
+        if (match.RoundNumber == tournament.Matches.Max(m => m.RoundNumber))
+            tournament.Status = "Finished";
+    }
+
+    private static void ApplyForfeitPenalty(Tournament tournament, TournamentTeam team, string reason)
+    {
+        foreach (var athlete in team.Athletes)
+        {
+            var profile = athlete.User?.PlayerProfile;
+            if (profile is null) continue;
+            var old = profile.ReputationScore;
+            ReputationRules.Apply(profile, ForfeitReputationPenalty);
+            if (profile.ReputationScore == old) continue;
+            profile.ReputationHistories.Add(new ReputationHistory
+            {
+                UserId = athlete.UserId,
+                ScoreDelta = profile.ReputationScore - old,
+                Reason = $"{reason} (−{-ForfeitReputationPenalty} uy tín)".Length <= 500
+                    ? $"{reason} (−{-ForfeitReputationPenalty} uy tín)"
+                    : $"{reason} (−{-ForfeitReputationPenalty} uy tín)"[..500]
+            });
+            if (ReputationRules.ShouldLockAccount(profile.ReputationScore) && athlete.User is not null)
+                athlete.User.IsActive = false;
+        }
+    }
+
+    private static string? NormalizeReason(string? reason)
+    {
+        var trimmed = reason?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+        return trimmed.Length <= MaxForfeitReasonLength ? trimmed : trimmed[..MaxForfeitReasonLength];
+    }
+
+    private async Task NotifyCaptainAsync(TournamentTeam team, string templateCode, Dictionary<string, string> placeholders)
+    {
+        if (notifications is null) return;
+        var captain = team.Athletes.FirstOrDefault(a => a.IsCaptain) ?? team.Athletes.FirstOrDefault();
+        if (captain is null) return;
+        try
+        {
+            placeholders["FullName"] = captain.User?.FullName ?? captain.User?.PhoneNumber ?? "bạn";
+            await notifications.SendToUserAsync(captain.UserId, templateCode, placeholders);
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(exception, "Could not notify captain {UserId} about tournament forfeit/disqualification.", captain.UserId);
+        }
     }
 
     private static decimal TeamRating(TournamentTeam team)

@@ -87,6 +87,7 @@ public class TournamentRepository(SportHubDbContext context)
             .Include(t => t.Facility)
             .Include(t => t.Sport)
             .Include(t => t.Teams).ThenInclude(team => team.Athletes).ThenInclude(a => a.User).ThenInclude(u => u.PlayerProfile)
+            .Include(t => t.Teams).ThenInclude(team => team.UserVoucher).ThenInclude(voucher => voucher.Promotion)
             .Include(t => t.Matches).ThenInclude(m => m.Court)
             .Include(t => t.Matches).ThenInclude(m => m.Team1)
             .Include(t => t.Matches).ThenInclude(m => m.Team2)
@@ -95,6 +96,17 @@ public class TournamentRepository(SportHubDbContext context)
 
     public async Task AddTeamAsync(TournamentTeam team)
         => await _context.TournamentTeams.AddAsync(team);
+
+    public async Task<List<TournamentTeam>> GetExpiringHoldTeamsAsync(int? tournamentId, DateTime registeredBefore)
+    {
+        var query = _context.TournamentTeams
+            .Include(team => team.Athletes).ThenInclude(a => a.User)
+            .Include(team => team.UserVoucher)
+            .Where(team => team.Status == "Registered" && team.RegistrationDate <= registeredBefore);
+        if (tournamentId.HasValue)
+            query = query.Where(team => team.TournamentId == tournamentId.Value);
+        return await query.OrderBy(team => team.Id).Take(200).ToListAsync();
+    }
 
     public async Task<List<Court>> GetSchedulableCourtsAsync(int facilityId, int sportId)
         => await _context.Courts.AsNoTracking()

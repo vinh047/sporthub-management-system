@@ -86,7 +86,7 @@ public class ReportService(IUnitOfWork uow) : IReportService
         {
             if (onlyPeakHours || t.EntryFee <= 0m) return 0m;
             decimal sum = 0m;
-            foreach (var team in t.Teams.Where(tm => tm.Status != "Disqualified"))
+            foreach (var team in t.Teams.Where(tm => tm.Status != "Disqualified" && tm.Status != "Withdrawn" && tm.Status != "Expired"))
             {
                 if (paidTeamAmountByTeamId.TryGetValue(team.Id, out var paidAmt))
                     sum += paidAmt;
@@ -125,7 +125,7 @@ public class ReportService(IUnitOfWork uow) : IReportService
             new("Online", "Đặt sân trực tuyến", onlineDetails.Sum(x => x.NetRevenue), onlineDetails.Select(x => x.Detail.BookingId).Distinct().Count()),
             new("POS", "Đặt sân tại quầy (POS)", posDetails.Sum(x => x.NetRevenue), posDetails.Select(x => x.Detail.BookingId).Distinct().Count()),
             new("Social", "Vé buổi Social", socialRevenue, countedParticipants.Count),
-            new("Tournament", "Lệ phí giải đấu", tournamentRevenue, tournaments.Sum(t => t.Teams.Count(tm => tm.Status != "Disqualified" && paidTeamAmountByTeamId.ContainsKey(tm.Id))))
+            new("Tournament", "Lệ phí giải đấu", tournamentRevenue, tournaments.Sum(t => t.Teams.Count(tm => tm.Status != "Disqualified" && tm.Status != "Withdrawn" && tm.Status != "Expired" && paidTeamAmountByTeamId.ContainsKey(tm.Id))))
         };
 
         // Phân rã theo phương thức thanh toán (tiền đã thu qua giao dịch Confirmed).

@@ -18,13 +18,15 @@ public class PosService(
     ICourtStatusNotifier? courtStatusNotifier = null,
     INotificationService? notificationService = null,
     ILogger<PosService>? logger = null,
-    ILoyaltyService? loyaltyService = null) : IPosService
+    ILoyaltyService? loyaltyService = null,
+    TimeProvider? timeProvider = null) : IPosService
 {
     private const int MaxSlotsPerBooking = 17;
     private const int MaxDaysAhead = 90;
     private static readonly string[] CounterPaymentMethodCodes = ["CASH", "QR_TRANSFER"];
 
     private readonly ILoyaltyService loyalty = loyaltyService ?? new LoyaltyService(uow);
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     public async Task<List<PosCustomerDto>> SearchCustomersAsync(string keyword)
     {
@@ -89,6 +91,17 @@ public class PosService(
             if (slots.Any(existing => existing.Id == slot.Id))
                 throw new ValidationException(["Khung giờ bị chọn trùng."]);
             slots.Add(slot);
+        }
+
+        // Không bán khung giờ đã bắt đầu trong ngày hôm nay (giờ Việt Nam).
+        if (request.PlayDate == VietnamTime.Today)
+        {
+            var currentTime = TimeOnly.FromDateTime(VietnamTime.GetNow(clock));
+            var startedSlots = slots.Where(slot => slot.StartTime <= currentTime).ToList();
+            if (startedSlots.Count > 0)
+                throw new ValidationException([
+                    $"Khung giờ {string.Join(", ", startedSlots.Select(slot => $"{slot.StartTime:HH\\:mm}–{slot.EndTime:HH\\:mm}"))} đã qua, vui lòng chọn khung giờ sắp tới."
+                ]);
         }
 
         var prices = await pricing.GetSlotPricesAsync(court.Id, request.PlayDate);

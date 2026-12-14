@@ -90,8 +90,7 @@ export default function SportsPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       <header>
-        <p className="text-sm font-medium text-red-700">UC04 · Quản lý danh mục</p>
-        <h2 className="mt-1 text-xl font-bold sm:text-2xl">Quản lý bộ môn</h2>
+        <h2 className="text-xl font-bold sm:text-2xl">Quản lý bộ môn</h2>
         <p className="mt-1 text-sm text-gray-500">Tạo và cập nhật các môn thể thao dùng để phân loại sân.</p>
       </header>
       <div className="grid gap-5 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.2fr)]">

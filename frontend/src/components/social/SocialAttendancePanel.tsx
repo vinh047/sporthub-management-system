@@ -78,7 +78,7 @@ export default function SocialAttendancePanel({ sessionId, onClose }: { sessionI
     || (p.phoneNumber ?? '').includes(q)));
   return <section className="min-w-0 space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg font-bold">Check-in Social</h3><p className="text-sm text-gray-500">{data?.title ?? `Buổi #${sessionId}`}</p></div><div className="flex flex-wrap gap-2"><button type="button" className={secondaryClass} disabled={busy || loading} onClick={reload}>Làm mới</button><button type="button" className={secondaryClass} disabled={busy} onClick={onClose}>Đóng</button></div></div>
-    {data && <p className="rounded-xl bg-gray-50 p-3 text-sm">Khung giờ: {localTime(data.opensAtUtc)} – {localTime(data.closesAtUtc)} (giờ Việt Nam). Chỉ vé đã xác nhận mới được check-in. Làm mới danh sách để cập nhật quyền check-in theo thời gian.</p>}
+    {data && <p className="rounded-xl bg-gray-50 p-3 text-sm">Khung giờ: {localTime(data.opensAtUtc)} – {localTime(data.closesAtUtc)}. Chỉ vé đã xác nhận mới được check-in. Làm mới danh sách để cập nhật quyền check-in theo thời gian.</p>}
     <form onSubmit={quickCheckIn} noValidate className="space-y-2 rounded-xl border border-red-100 bg-red-50/40 p-3">
       <label htmlFor={`social-checkin-${sessionId}`} className="block text-sm font-semibold text-gray-800">Check-in nhanh bằng mã vé hoặc SĐT</label>
       <div className="flex flex-col gap-2 sm:flex-row">

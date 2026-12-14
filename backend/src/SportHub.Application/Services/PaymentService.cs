@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using System.Net.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SportHub.Application.DTOs.Booking;
 using SportHub.Application.DTOs.Payment;
@@ -19,8 +20,16 @@ public class PaymentService(
     ICourtStatusNotifier courtStatusNotifier,
     ILoyaltyService loyaltyService,
     ILogger<PaymentService> logger,
-    INotificationService? notificationService = null) : IPaymentService
+    INotificationService? notificationService = null,
+    IConfiguration? configuration = null) : IPaymentService
 {
+    /// <summary>
+    /// Cờ giả lập hoàn tiền khi dùng VNPay sandbox (không có hoàn tiền thật).
+    /// Đặt VNPay:SimulateRefund = true ở môi trường dev; khi có tích hợp hoàn tiền thật thì tắt cờ này.
+    /// </summary>
+    private bool SimulateRefund =>
+        bool.TryParse(configuration?["VNPay:SimulateRefund"], out var enabled) && enabled;
+
     private static TimeZoneInfo BookingTimeZone =>
         TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
 
@@ -350,7 +359,21 @@ public class PaymentService(
         }
 
         if (cancellation.RefundStatus is RefundStatus.Processing or RefundStatus.Completed or RefundStatus.Failed or RefundStatus.ManualRequired)
+        {
+            // [SANDBOX] Các bản ghi cũ bị Failed/ManualRequired có thể được giả lập hoàn thành khi gọi lại.
+            if (SimulateRefund && cancellation.RefundStatus is RefundStatus.ManualRequired or RefundStatus.Failed)
+            {
+                var confirmedPayment = await uow.Payments.GetSuccessfulVnPayPaymentForBookingAsync(bookingId)
+                    ?? await uow.Payments.GetLatestPaymentForBookingAsync(bookingId);
+                if (confirmedPayment?.Status == PaymentStatus.Confirmed)
+                {
+                    var existingRefund = await uow.Payments.GetRefundForPaymentAsync(confirmedPayment.Id)
+                        ?? await GetOrCreateRefundAsync(booking, confirmedPayment, cancellation.RefundAmount);
+                    await CompleteRefundAsync(booking, existingRefund, "SIMULATED-RETRY-REFUND", cancellationToken);
+                }
+            }
             return MapPaymentStatus(booking);
+        }
 
         var payment = await uow.Payments.GetSuccessfulVnPayPaymentForBookingAsync(bookingId);
         if (payment is null)
@@ -363,6 +386,14 @@ public class PaymentService(
             }
             else if (latestPayment is not null && latestPayment.Status == PaymentStatus.Confirmed)
             {
+                if (SimulateRefund)
+                {
+                    // [SANDBOX] Giả lập hoàn tiền thủ công (tiền mặt/chuyển khoản): đánh dấu đã hoàn và thông báo cho khách.
+                    var offlineRefund = await GetOrCreateRefundAsync(booking, latestPayment, cancellation.RefundAmount);
+                    await CompleteRefundAsync(booking, offlineRefund, "SIMULATED-MANUAL-REFUND", cancellationToken);
+                    return MapPaymentStatus(booking);
+                }
+
                 cancellation.RefundStatus = RefundStatus.ManualRequired;
                 cancellation.RefundFailureReason = "Giao dịch không được thanh toán qua VNPay; cần nhân viên xử lý hoàn thủ công.";
             }
@@ -375,8 +406,9 @@ public class PaymentService(
             return MapPaymentStatus(booking);
         }
 
-        if (string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
-            payment.ProviderTransactionDate is null)
+        if (!SimulateRefund &&
+            (string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
+             payment.ProviderTransactionDate is null))
         {
             cancellation.RefundStatus = RefundStatus.Failed;
             cancellation.RefundFailureReason = "Thiếu dữ liệu giao dịch VNPay cần thiết để gửi yêu cầu hoàn.";
@@ -464,6 +496,14 @@ public class PaymentService(
         string clientIp,
         CancellationToken cancellationToken)
     {
+        // [SANDBOX] VNPay sandbox không thực hiện hoàn tiền thật → giả lập hoàn thành công ngay và thông báo.
+        // Khi tích hợp hoàn tiền thật, tắt cờ VNPay:SimulateRefund để chạy nhánh gọi VNPay bên dưới.
+        if (SimulateRefund)
+        {
+            await CompleteRefundAsync(booking, refund, "SIMULATED-VNPAY-REFUND", cancellationToken);
+            return;
+        }
+
         if (payment.ProviderTransactionDate is null ||
             string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
             string.IsNullOrWhiteSpace(payment.ReferenceCode))
@@ -536,6 +576,56 @@ public class PaymentService(
             MarkRefundFailed(booking, refund, "Không xác thực được phản hồi hoàn tiền từ VNPay.");
             await uow.SaveChangesAsync(cancellationToken);
             logger.LogError(exception, "VNPay refund response could not be verified for booking {BookingId}.", booking.Id);
+        }
+    }
+
+    /// <summary>
+    /// Đánh dấu giao dịch hoàn tiền đã hoàn tất (hoàn thật hoặc giả lập sandbox) và gửi thông báo cho người chơi.
+    /// </summary>
+    private async Task CompleteRefundAsync(
+        Booking booking,
+        PaymentTransaction refund,
+        string providerReference,
+        CancellationToken cancellationToken)
+    {
+        refund.Status = PaymentStatus.Refunded;
+        refund.ProcessedAt = DateTime.UtcNow;
+        if (string.IsNullOrWhiteSpace(refund.ProviderTransactionId))
+            refund.ProviderTransactionId = providerReference;
+        if (booking.Cancellation is not null)
+        {
+            booking.Cancellation.RefundStatus = RefundStatus.Completed;
+            booking.Cancellation.RefundFailureReason = null;
+        }
+
+        await uow.SaveChangesAsync(cancellationToken);
+        await TryNotifyRefundCompletedAsync(booking, refund, cancellationToken);
+    }
+
+    private async Task TryNotifyRefundCompletedAsync(
+        Booking booking,
+        PaymentTransaction refund,
+        CancellationToken cancellationToken)
+    {
+        if (booking.UserId is not int userId || notificationService is null) return;
+        try
+        {
+            var vn = CultureInfo.GetCultureInfo("vi-VN");
+            await notificationService.SendToUserAsync(
+                userId,
+                "REFUND_COMPLETED",
+                new Dictionary<string, string>
+                {
+                    ["FullName"] = booking.User?.FullName ?? "bạn",
+                    ["BookingCode"] = booking.BookingCode,
+                    ["BookingId"] = booking.BookingCode,
+                    ["RefundAmount"] = refund.Amount.ToString("N0", vn)
+                },
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not create refund notification for booking {BookingId}.", booking.Id);
         }
     }
 

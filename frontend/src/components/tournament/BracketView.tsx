@@ -26,7 +26,7 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
   const isRoundRobin = bracket.tournamentType === 'RoundRobin';
   const roundLabel = (round: number) => isRoundRobin ? `Lượt ${round}` : round === rounds ? 'Chung kết' : round === rounds - 1 ? 'Bán kết' : round === rounds - 2 ? 'Tứ kết' : `Vòng ${round}`;
   const renderCard = (match: BracketMatch, style: CSSProperties) => {
-    const ready = match.team1Id != null && match.team2Id != null && !['Completed', 'Walkover'].includes(match.status);
+    const ready = match.team1Id != null && match.team2Id != null && !['Completed', 'Walkover', 'Forfeit'].includes(match.status);
     const rated = match.status === 'Completed' && match.ratingFlagged === true;
     const when = scheduleLabel(match.scheduledStartTime);
     const waitingFor = [1, 2]
@@ -40,7 +40,7 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
       if (source.status === 'InProgress') {
         return `${sourceName} đang đấu (${source.sets.length} set; cần thắng 2 set)`;
       }
-      if (source.status === 'Completed' || source.status === 'Walkover') {
+      if (source.status === 'Completed' || source.status === 'Walkover' || source.status === 'Forfeit') {
         return `${sourceName} đã xong; cần tải lại nhánh`;
       }
       return `Chờ ${sourceName} hoàn tất`;
@@ -48,7 +48,7 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
     return <article key={match.id} aria-label={`${roundLabel(match.roundNumber)}, trận ${match.matchOrder}`}
       className="flex flex-col justify-between gap-2 rounded-control border border-border bg-surface-raised p-3 text-sm shadow-design-sm"
       style={style}>
-      <div className="flex justify-between gap-2 text-xs text-muted"><span>Trận {match.matchOrder}</span><span>{match.status === 'Walkover' ? 'BYE' : match.status === 'Completed' ? 'Kết thúc' : match.status === 'InProgress' ? 'Đang đấu' : 'Chờ thi đấu'}</span></div>
+      <div className="flex justify-between gap-2 text-xs text-muted"><span>Trận {match.matchOrder}</span><span>{match.status === 'Walkover' ? 'BYE' : match.status === 'Forfeit' ? 'Bỏ thi / xử thua' : match.status === 'Completed' ? 'Kết thúc' : match.status === 'InProgress' ? 'Đang đấu' : 'Chờ thi đấu'}</span></div>
       {[1, 2].map((slot) => {
         const id = slot === 1 ? match.team1Id : match.team2Id;
         const name = slot === 1 ? match.team1Name : match.team2Name;
@@ -58,6 +58,9 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
           <span className="flex shrink-0 gap-2 font-mono" aria-label={`Điểm các set của ${name ?? 'đội chưa xác định'}`}>{match.sets.map((set) => <span key={set.setNumber}>{slot === 1 ? set.team1Points : set.team2Points}</span>)}</span>
         </div>;
       })}
+      {match.status === 'Forfeit' && match.scoreSummary && (
+        <p className="text-xs font-medium text-warning">{match.scoreSummary}</p>
+      )}
       {match.status !== 'Walkover' && (match.courtName || when) ? (
         <p className="flex min-w-0 items-center gap-1 text-xs text-muted">
           <MapPin size={12} aria-hidden="true" className="shrink-0" />

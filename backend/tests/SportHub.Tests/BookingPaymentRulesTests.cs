@@ -296,6 +296,12 @@ public sealed class BookingPaymentRulesTests
         var locked = await service.LockCourtForMaintenanceAsync(request with { ConfirmAffectedBookings = true }, AdminId);
         Assert.True(locked.Id > 0);
         Assert.Single(await context.CourtMaintenances.ToListAsync());
+
+        // Đơn bị ảnh hưởng phải được tự động hủy kèm bản ghi hủy (không để treo Confirmed rồi thành No-Show).
+        var cancelled = await context.Bookings.Include(b => b.Cancellation).SingleAsync(b => b.Id == preview.AffectedBookings[0].BookingId);
+        Assert.Equal(BookingStatus.Cancelled, cancelled.BookingStatus);
+        Assert.NotNull(cancelled.Cancellation);
+        Assert.Equal(0m, cancelled.Cancellation!.PenaltyAmount);
     }
 
     [Fact]

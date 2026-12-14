@@ -13,7 +13,8 @@ namespace SportHub.Application.Services;
 public class TournamentPaymentService(
     IUnitOfWork uow,
     IVnPayGateway gateway,
-    IPromotionService? promotions = null) : ITournamentPaymentService
+    IPromotionService? promotions = null,
+    ITournamentHoldService? holds = null) : ITournamentPaymentService
 {
     /// <summary>
     /// Giao dịch chờ quá lâu (link VNPay hết hạn sau 15 phút, IPN trễ tối đa vài giờ) được coi là bỏ dở,
@@ -25,6 +26,10 @@ public class TournamentPaymentService(
         int tournamentId, int teamId, int userId, string clientIp,
         CancellationToken cancellationToken = default, int? userVoucherId = null)
     {
+        // Đội chờ thanh toán quá 10 phút giữ chỗ sẽ bị tự động hủy trước khi tạo giao dịch mới.
+        if (holds is not null)
+            await holds.ExpireOverdueAsync(tournamentId, cancellationToken);
+
         await uow.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
@@ -34,7 +39,7 @@ public class TournamentPaymentService(
                 throw new ConflictException("Giải đấu miễn lệ phí, đội không cần thanh toán.");
             if (tournament.Matches.Count > 0 && !tournament.Matches.Any(m => m.Team1Id == team.Id || m.Team2Id == team.Id))
                 throw new ConflictException("Nhánh đấu đã được chốt và đội không có trong nhánh. Không thể tạo thanh toán mới.");
-            if (tournament.Status is not ("OpenReg" or "DrawCompleted" or "InProgress") || team.Status == "Disqualified")
+            if (tournament.Status is not ("OpenReg" or "DrawCompleted" or "InProgress") || team.Status is "Disqualified" or "Withdrawn" or TournamentHoldPolicy.ExpiredStatus)
                 throw new ConflictException("Giải đấu hoặc đội không còn đủ điều kiện thanh toán lệ phí.");
 
             var latest = await uow.Payments.GetLatestPaymentForTournamentTeamAsync(teamId);
@@ -55,6 +60,9 @@ public class TournamentPaymentService(
                 await uow.CommitTransactionAsync();
                 return new(team.Id, tournament.Id, team.TeamName, latest.Amount, latest.ReferenceCode!, latest.PaymentUrl, expiry);
             }
+            if (team.Status == "Registered" &&
+                TournamentHoldPolicy.HoldExpiresAt(team.RegistrationDate) <= now)
+                throw new ConflictException("Đã hết 10 phút giữ chỗ thanh toán. Vui lòng đăng ký lại đội nếu giải còn nhận đội.");
 
             if (team.UserVoucherId is null || team.UserVoucherId != userVoucherId)
             {

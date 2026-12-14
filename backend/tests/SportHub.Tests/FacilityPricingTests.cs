@@ -172,7 +172,7 @@ public class FacilityPricingTests
     }
 
     [Fact]
-    public async Task GetPricePolicyReturnsConfiguredRulesForExactEffectiveDate()
+    public async Task GetPricePolicyReturnsPolicyEffectiveOnRequestedDate()
     {
         await using var context = CreateContext();
         context.PricePolicies.Add(new PricePolicy
@@ -187,16 +187,21 @@ public class FacilityPricingTests
         await context.SaveChangesAsync();
         var service = new PricingService(new UnitOfWork(context));
 
-        var result = await service.GetPricePolicyAsync(4, 2, new DateOnly(2026, 12, 1));
+        var exact = await service.GetPricePolicyAsync(4, 2, new DateOnly(2026, 12, 1));
+        var later = await service.GetPricePolicyAsync(4, 2, new DateOnly(2026, 12, 2));
 
-        Assert.True(result.HasPolicy);
-        Assert.NotNull(result.Policy);
-        Assert.Equal(90_000m, result.Policy.BasePrice);
-        Assert.Equal(15m, result.Policy.WeekendSurchargePercent);
-        Assert.Equal(new PriceRuleDetailDto(3, 110_000m, true), Assert.Single(result.Policy.Rules));
-        var noPolicy = await service.GetPricePolicyAsync(4, 2, new DateOnly(2026, 12, 2));
-        Assert.False(noPolicy.HasPolicy);
-        Assert.Null(noPolicy.Policy);
+        Assert.True(exact.HasPolicy);
+        Assert.NotNull(exact.Policy);
+        Assert.Equal(90_000m, exact.Policy.BasePrice);
+        Assert.Equal(15m, exact.Policy.WeekendSurchargePercent);
+        Assert.Equal(new PriceRuleDetailDto(3, 110_000m, true), Assert.Single(exact.Policy.Rules));
+        Assert.True(later.HasPolicy);
+        Assert.NotNull(later.Policy);
+        Assert.Equal(90_000m, later.Policy.BasePrice);
+
+        var beforeEffective = await service.GetPricePolicyAsync(4, 2, new DateOnly(2026, 11, 30));
+        Assert.False(beforeEffective.HasPolicy);
+        Assert.Null(beforeEffective.Policy);
     }
 
     private static SportHubDbContext CreateContext()

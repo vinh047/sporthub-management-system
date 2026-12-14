@@ -51,6 +51,9 @@ export interface Booking {
   discountAmount?: number;
   finalAmount?: number;
   promoCode?: string | null;
+  memberTier?: string | null;
+  tierDiscountPercent?: number;
+  tierDiscountAmount?: number;
   holdExpiresAt: string | null;
   details: BookingDetail[];
   paymentStatus?: string | null;
@@ -80,6 +83,25 @@ export interface BookingDetailResponse {
   discountAmount: number;
   promoCode: string | null;
   holdExpiresAt: string | null;
+}
+
+export interface CancelBookingPreview {
+  bookingId: number;
+  bookingCode: string;
+  status: string;
+  canCancel: boolean;
+  cannotCancelReason: string | null;
+  finalAmount: number;
+  refundPercent: number;
+  refundAmount: number;
+  penaltyAmount: number;
+  hoursUntilPlay: number;
+  fullRefundHours: number;
+  halfRefundHours: number;
+  isPaid: boolean;
+  promoCode: string | null;
+  discountAmount: number;
+  voucherWillBeReleased: boolean;
 }
 
 export interface BookingPaymentStatus {
@@ -184,6 +206,11 @@ export const bookingApi = {
 
   cancel: async (bookingId: number, reason: string) => {
     const response = await axiosInstance.post<ApiResponse<BookingPaymentStatus>>(`/booking/${bookingId}/cancel`, { reason });
+    return requireData(response.data);
+  },
+
+  getCancelPreview: async (bookingId: number) => {
+    const response = await axiosInstance.get<ApiResponse<CancelBookingPreview>>(`/booking/${bookingId}/cancel-preview`);
     return requireData(response.data);
   },
 };

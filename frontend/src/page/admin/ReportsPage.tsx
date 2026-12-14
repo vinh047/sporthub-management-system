@@ -82,7 +82,7 @@ export default function ReportsPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-surface-raised p-4 sm:gap-6 sm:p-8">
         <div className="max-w-2xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary">
-            <ChartColumn size={16} aria-hidden="true" /> Phân tích SportHub · UC26
+            <ChartColumn size={16} aria-hidden="true" /> Phân tích SportHub
           </p>
           <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-3xl">
             Báo cáo doanh thu & tỷ lệ lấp đầy sân

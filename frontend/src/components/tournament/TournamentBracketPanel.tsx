@@ -27,10 +27,23 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
   const [rateTarget, setRateTarget] = useState<BracketMatch | null>(null);
   const [ratingMatchId, setRatingMatchId] = useState<number | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
-  const selectedMatchCompleted = selected?.match.status === 'Completed';
+  const selectedMatchCompleted = selected?.match.status === 'Completed' || selected?.match.status === 'Forfeit';
   const completedWinnerName = selected?.match.winnerTeamId === selected?.match.team1Id
     ? selected?.match.team1Name
     : selected?.match.team2Name;
+  const [forfeitSaving, setForfeitSaving] = useState<number | null>(null);
+  const forfeitMatch = async (forfeitingTeamId: number) => {
+    if (!selected || forfeitSaving !== null) return;
+    setForfeitSaving(forfeitingTeamId); setActionError(null);
+    try {
+      const result = await tournamentBracketApi.forfeitMatch(tournamentId, selected.match.id, forfeitingTeamId, selected.version);
+      accept(result);
+      const updatedMatch = result.matches.find((match) => match.id === selected.match.id);
+      if (updatedMatch) setSelected({ match: updatedMatch, version: result.version });
+      toast.success('Đã xử thua đội bỏ thi; đối thủ đi tiếp.');
+    } catch (err) { setActionError(getErrorMessage(err)); refresh(); }
+    finally { setForfeitSaving(null); }
+  };
   const acceptFlagged = async () => {
     if (!rateTarget || ratingMatchId !== null) return;
     setRatingMatchId(rateTarget.id); setRateError(null);
@@ -130,9 +143,11 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
         {selectedMatchCompleted ? (
           <div className="space-y-3">
             <p role="status" className="rounded-control bg-success/10 p-3 text-sm text-success">
-              {isRoundRobin
-                ? 'Bảng xếp hạng đã được cập nhật.'
-                : `${completedWinnerName ?? 'Đội thắng'} đã được cập nhật vào vị trí tương ứng ở vòng tiếp theo. Trận tiếp theo sẵn sàng khi đã đủ cả hai đội.`}
+              {selected?.match.status === 'Forfeit'
+                ? `${selected.match.scoreSummary ?? 'Trận đấu đã xử thắng do đối thủ bỏ thi.'} – ${completedWinnerName ?? 'Đội thắng'} đi tiếp.`
+                : isRoundRobin
+                  ? 'Bảng xếp hạng đã được cập nhật.'
+                  : `${completedWinnerName ?? 'Đội thắng'} đã được cập nhật vào vị trí tương ứng ở vòng tiếp theo. Trận tiếp theo sẵn sàng khi đã đủ cả hai đội.`}
             </p>
             <Button type="button" variant="outline" onClick={() => setSelected(null)}>Đóng</Button>
           </div>
@@ -143,6 +158,20 @@ export default function TournamentBracketPanel({ tournamentId, canManage = false
             {selected && bracket && selected.version !== bracket.version && <p role="alert" className="text-warning">Nhánh vừa được cập nhật. Đóng hộp nhập và mở lại trận để lấy dữ liệu mới nhất.</p>}
             {actionError && <p role="alert" className="text-error">{actionError}</p>}
             <Button type="submit" loading={saving} disabled={selected?.version !== bracket?.version}>Xác nhận điểm set</Button>
+            {selected && bracket && selected.version === bracket.version && selected.match.team1Id != null && selected.match.team2Id != null && (
+              <div className="space-y-2 rounded-control border border-border bg-surface p-3">
+                <p className="text-sm font-semibold text-foreground">Đội bỏ thi trận này</p>
+                <p className="text-xs text-muted">Đội bỏ thi bị xử thua ({isRoundRobin ? 'cộng 1 trận thua' : 'đối thủ đi tiếp'}), trừ 10 điểm uy tín mỗi vận động viên và nhận thông báo. Không cần nhập tỉ số set.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" loading={forfeitSaving === selected.match.team1Id} disabled={forfeitSaving !== null} onClick={() => void forfeitMatch(selected.match.team1Id!)}>
+                    {selected.match.team1Name ?? 'Đội 1'} bỏ thi
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" loading={forfeitSaving === selected.match.team2Id} disabled={forfeitSaving !== null} onClick={() => void forfeitMatch(selected.match.team2Id!)}>
+                    {selected.match.team2Name ?? 'Đội 2'} bỏ thi
+                  </Button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </form>

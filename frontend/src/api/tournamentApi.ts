@@ -21,6 +21,7 @@ export interface TournamentTeamDto {
   athletes: TournamentAthleteDto[];
   discountAmount?: number;
   userVoucherId?: number | null;
+  holdExpiresAt?: string | null;
 }
 
 export interface TournamentMatchDto {
@@ -83,6 +84,27 @@ export interface RegisterTournamentTeamRequest {
   memberPhones?: string[];
   memberUserIds?: number[];
   memberNames?: string[];
+  userVoucherId?: number | null;
+}
+
+export interface TournamentTeamCancelQuote {
+  tournamentId: number;
+  teamId: number;
+  teamName: string;
+  teamStatus: string;
+  canCancel: boolean;
+  cannotCancelReason: string | null;
+  entryFee: number;
+  paidAmount: number;
+  discountAmount: number;
+  promoCode: string | null;
+  refundPercent: number;
+  refundAmount: number;
+  penaltyAmount: number;
+  daysUntilStart: number;
+  fullRefundDays: number;
+  halfRefundDays: number;
+  voucherNotRefunded: boolean;
 }
 
 export interface TournamentPaymentLink {
@@ -157,4 +179,14 @@ export const tournamentApi = {
     axiosInstance
       .post<ApiResponse<TournamentTeamDto>>(`/tournaments/${tournamentId}/teams`, body)
       .then((res) => res.data),
+
+  getTeamCancelQuote: (tournamentId: number, teamId: number) =>
+    axiosInstance
+      .get<ApiResponse<TournamentTeamCancelQuote>>(`/tournaments/${tournamentId}/teams/${teamId}/cancel-quote`)
+      .then((res) => res.data.data!),
+
+  cancelTeam: (tournamentId: number, teamId: number) =>
+    axiosInstance
+      .post<ApiResponse<TournamentTeamCancelQuote>>(`/tournaments/${tournamentId}/teams/${teamId}/cancel`)
+      .then((res) => res.data.data!),
 };

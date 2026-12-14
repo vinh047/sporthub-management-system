@@ -19,7 +19,7 @@
     "frontend:lint": "pnpm --dir frontend lint",
     "lint:frontend": "pnpm --dir frontend lint",
     "preview:frontend": "pnpm --dir frontend preview",
-    "build": "pnpm backend:build && pnpm frontend:build",
+    "build": "pnpm build:backend && pnpm build:frontend",
     "lint": "pnpm --dir frontend lint",
     "db:up": "docker compose up -d sqlserver",
     "db:down": "docker compose down",

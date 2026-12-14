@@ -9,6 +9,7 @@ import { facilityApi } from '../../api/facilityApi';
 import type { Facility, Sport } from '../../api/facilityModels';
 import { tournamentApi } from '../../api/tournamentApi';
 import type { TournamentDetailDto, TournamentDto } from '../../api/tournamentApi';
+import { tournamentBracketApi } from '../../api/tournamentBracketApi';
 import { Badge, Button, Dialog, Input, Select } from '../../components/ui';
 import { EmptyState, LoadingState } from '../../components/shared';
 import { useAuthStore } from '../../store/authStore';
@@ -56,6 +57,28 @@ export default function AdminTournamentsPage() {
   const [selectedDetail, setSelectedDetail] = useState<TournamentDetailDto | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [bracketRefreshKey, setBracketRefreshKey] = useState(0);
+  const [disqualifyTarget, setDisqualifyTarget] = useState<{ tournamentId: number; teamId: number; teamName: string } | null>(null);
+  const [disqualifyReason, setDisqualifyReason] = useState('');
+  const [disqualifying, setDisqualifying] = useState(false);
+
+  const confirmDisqualify = async () => {
+    if (!disqualifyTarget || disqualifying) return;
+    setDisqualifying(true);
+    try {
+      await tournamentBracketApi.disqualifyTeam(disqualifyTarget.tournamentId, disqualifyTarget.teamId, disqualifyReason.trim() || undefined);
+      toast.success(`Đã loại đội "${disqualifyTarget.teamName}". Các trận còn lại của đội được xử thua.`);
+      const tournamentId = disqualifyTarget.tournamentId;
+      setDisqualifyTarget(null);
+      setDisqualifyReason('');
+      setSelectedDetail(await tournamentApi.getById(tournamentId));
+      setBracketRefreshKey((key) => key + 1);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setDisqualifying(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -405,7 +428,7 @@ export default function AdminTournamentsPage() {
                     <div key={team.id} className="rounded-control border border-border bg-surface p-3.5 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-foreground">{team.teamName}</span>
-                        <Badge variant={team.status === 'Approved' ? 'primary' : 'neutral'}>
+                        <Badge variant={team.status === 'Approved' ? 'primary' : team.status === 'Disqualified' ? 'error' : 'neutral'}>
                           {tournamentTeamStatusLabels[team.status] ?? tournamentStatusLabels[team.status] ?? team.status}
                         </Badge>
                       </div>
@@ -417,6 +440,19 @@ export default function AdminTournamentsPage() {
                           </li>
                         ))}
                       </ul>
+                      {team.status !== 'Disqualified' && team.status !== 'Withdrawn' && selectedDetail.status !== 'Finished' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => {
+                            setDisqualifyReason('');
+                            setDisqualifyTarget({ tournamentId: selectedDetail.id, teamId: team.id, teamName: team.teamName });
+                          }}
+                        >
+                          Loại đội khỏi giải
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -424,10 +460,33 @@ export default function AdminTournamentsPage() {
             </section>
 
             <div className="border-t border-border pt-4">
-              <TournamentBracketPanel key={selectedDetail.id} tournamentId={selectedDetail.id} canManage canRate={user?.role === 'ADMIN'} />
+              <TournamentBracketPanel key={`${selectedDetail.id}-${bracketRefreshKey}`} tournamentId={selectedDetail.id} canManage canRate={user?.role === 'ADMIN'} />
             </div>
           </div>
         )}
+      </Dialog>
+      <Dialog
+        open={disqualifyTarget !== null}
+        onOpenChange={(open) => { if (!open && !disqualifying) setDisqualifyTarget(null); }}
+        title="Loại đội khỏi giải đấu"
+        description={disqualifyTarget ? `Đội "${disqualifyTarget.teamName}"` : undefined}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            Các trận còn lại của đội sẽ được xử thắng cho đối thủ (không cần nhập tỉ số), đội bị trừ 10 điểm uy tín mỗi vận động viên và đội trưởng nhận thông báo. Thao tác không thể hoàn tác.
+          </p>
+          <Input
+            label="Lý do loại đội (tùy chọn)"
+            value={disqualifyReason}
+            maxLength={200}
+            onChange={(e) => setDisqualifyReason(e.target.value)}
+            placeholder="Ví dụ: vi phạm điều lệ, không đủ người thi đấu..."
+          />
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" disabled={disqualifying} onClick={() => setDisqualifyTarget(null)}>Hủy</Button>
+            <Button type="button" loading={disqualifying} onClick={() => void confirmDisqualify()}>Xác nhận loại đội</Button>
+          </div>
+        </div>
       </Dialog>
     </div>
   );

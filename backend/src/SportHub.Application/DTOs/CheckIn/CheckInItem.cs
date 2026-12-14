@@ -7,6 +7,7 @@ public record CheckInItem(
     string CustomerName,
     string? Phone,
     string CourtName,
+    DateOnly PlayDate,
     TimeOnly StartTime,
     TimeOnly EndTime,
     string BookingStatus,

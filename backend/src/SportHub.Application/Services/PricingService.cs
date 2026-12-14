@@ -56,11 +56,9 @@ public class PricingService(IUnitOfWork uow) : IPricingService
         if (facilityId <= 0 || sportId <= 0)
             throw new ValidationException(["Cơ sở hoặc bộ môn không hợp lệ."]);
 
-        var policy = await uow.Facilities.GetPricePolicyByEffectiveDateAsync(
-            facilityId,
-            sportId,
-            effectiveFrom,
-            cancellationToken);
+        // Hiển thị đúng bảng giá đang có hiệu lực tại ngày được chọn (bản ghi có EffectiveFrom gần nhất không vượt quá ngày đó),
+        // đồng bộ với cách hệ thống tính giá khi đặt sân.
+        var policy = await uow.Facilities.GetPricePolicyAsync(facilityId, sportId, effectiveFrom);
         if (policy is null)
             return new PricePolicyLookupResponse(false, null);
 

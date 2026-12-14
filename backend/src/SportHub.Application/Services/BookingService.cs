@@ -109,7 +109,12 @@ public class BookingService(
                     SlotStatuses.Held);
             }
 
-            return MapToResponse(createdBooking);
+            return MapToResponse(createdBooking) with
+            {
+                MemberTier = memberTier,
+                TierDiscountPercent = LoyaltyPolicy.TierDiscountPercent(memberTier),
+                TierDiscountAmount = tierDiscount
+            };
         }
         catch
         {
@@ -132,6 +137,62 @@ public class BookingService(
             throw new ForbiddenException("Bạn không có quyền xem đơn đặt sân này.");
 
         return MapToDetailResponse(booking);
+    }
+
+    public async Task<CancelBookingPreviewResponse> GetCancelPreviewAsync(int bookingId, int userId)
+    {
+        var booking = await uow.Bookings.GetByIdWithDetailsAsync(bookingId)
+            ?? throw new NotFoundException("Đơn đặt sân", bookingId.ToString());
+        EnsureOwner(booking, userId);
+
+        var freeCancellationHours = await GetRequiredSettingAsync("CANCELLATION_FREE_HOURS");
+        var partialRefundHours = await GetRequiredSettingAsync("CANCELLATION_PENALTY_50PCT");
+        var wasConfirmed = booking.BookingStatus == BookingStatus.Confirmed;
+        var firstPlayTime = booking.Details.Count > 0
+            ? booking.Details.Min(detail => detail.PlayDate.ToDateTime(detail.TimeSlot.StartTime))
+            : VietnamTime.Now;
+        var timeUntilPlay = firstPlayTime - VietnamTime.Now;
+        var hoursUntilPlay = Math.Max(0, timeUntilPlay.TotalHours);
+
+        var refundPercent = wasConfirmed
+            ? CancellationRefundPolicy.RefundPercent(timeUntilPlay, freeCancellationHours, partialRefundHours)
+            : 0m;
+        var refundAmount = decimal.Round(booking.FinalAmount * refundPercent / 100m, 0, MidpointRounding.AwayFromZero);
+        var penaltyAmount = wasConfirmed ? booking.FinalAmount - refundAmount : 0m;
+
+        string? cannotCancelReason = null;
+        if (booking.BookingStatus == BookingStatus.Cancelled)
+            cannotCancelReason = "Đơn đặt sân này đã bị hủy trước đó.";
+        else if (booking.BookingStatus is not (BookingStatus.Held or BookingStatus.Confirmed))
+            cannotCancelReason = booking.BookingStatus == BookingStatus.NoShow
+                ? "Đơn đã được đánh dấu vắng mặt, không thể hủy."
+                : "Không thể hủy đơn đã hoàn tất sử dụng sân.";
+        else if (booking.Details.Any(detail => detail.CheckInLogs.Count > 0))
+            cannotCancelReason = "Không thể hủy đơn đang sử dụng (đã check-in nhận sân).";
+        else if (timeUntilPlay <= TimeSpan.Zero)
+            cannotCancelReason = "Không thể hủy đơn đã đến giờ chơi.";
+
+        var canCancel = cannotCancelReason is null;
+        // Đơn chưa thanh toán: voucher được trả lại ví. Đơn đã thanh toán: voucher đã tiêu thụ, không hoàn lại (ưu tiên không hoàn voucher).
+        var voucherWillBeReleased = !wasConfirmed && booking.UserVoucherId is not null;
+
+        return new CancelBookingPreviewResponse(
+            booking.Id,
+            booking.BookingCode,
+            booking.BookingStatus.ToString(),
+            canCancel,
+            cannotCancelReason,
+            booking.FinalAmount,
+            refundPercent,
+            refundAmount,
+            penaltyAmount,
+            hoursUntilPlay,
+            freeCancellationHours,
+            partialRefundHours,
+            wasConfirmed,
+            booking.UserVoucher?.Promotion?.PromoCode,
+            booking.DiscountAmount,
+            voucherWillBeReleased);
     }
 
     public async Task CancelBookingAsync(int bookingId, int cancelledByUserId, string reason)
