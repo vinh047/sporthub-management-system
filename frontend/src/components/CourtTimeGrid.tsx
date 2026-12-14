@@ -27,7 +27,7 @@ const statusLabel: Record<string, string> = {
   Available: 'Trống',
   Held: 'Đang giữ chỗ',
   Confirmed: 'Đã đặt',
-  Social: 'Sự kiện',
+  Social: 'Social',
   Tournament: 'Giải đấu',
   Maintenance: 'Bảo trì',
   InUse: 'Đang sử dụng',
@@ -98,7 +98,10 @@ export default function CourtTimeGrid({
             <th scope="col" className="sticky left-0 z-20 w-24 min-w-24 bg-gray-50 px-3 py-3 shadow-[1px_0_0_0_rgb(229_231_235)] sm:w-32 sm:min-w-32 sm:px-4">Sân</th>
             {slots.map((slot) => (
               <th key={slot.timeSlotId} scope="col" className="min-w-[4.5rem] whitespace-nowrap px-1 py-3 text-center font-medium sm:min-w-24 sm:px-2">
-                {slot.startTime.slice(0, 5)}
+                  <span className="block">{slot.startTime.slice(0, 5)}</span>
+                  <span className="mt-0.5 block text-[10px] font-normal text-gray-500">
+                    đến {slot.endTime.slice(0, 5)}
+                  </span>
               </th>
             ))}
           </tr>
@@ -141,7 +144,7 @@ export default function CourtTimeGrid({
                       disabled={!available}
                       title={
                         available
-                          ? `${selected ? 'Bỏ chọn' : 'Chọn'} ${court.courtName} - ${slot.startTime.slice(0, 5)}`
+                          ? `${selected ? 'Bỏ chọn' : 'Chọn'} ${court.courtName} - ${slot.startTime.slice(0, 5)} đến ${slot.endTime.slice(0, 5)}`
                           : label
                       }
                       aria-label={`${court.courtName}, ${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}: ${selected ? 'Đã chọn' : label}${slot.isPeakHour ? ', giờ cao điểm' : ''}, ${slot.price.toLocaleString('vi-VN')} đồng`}
@@ -157,7 +160,6 @@ export default function CourtTimeGrid({
                     >
                       {available ? (
                         <>
-                          {selected && <span className="mb-1 block">Đã chọn</span>}
                           <span className="block">{(slot.price / 1000).toFixed(0)}k</span>
                           {slot.isPeakHour && (
                             <span className="mt-1 block text-[10px] font-medium">Cao điểm</span>

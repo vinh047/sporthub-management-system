@@ -18,6 +18,7 @@ import ReceptionOrderModal from '../../components/ReceptionOrderModal';
 import { Badge, Button, Input, Select } from '../../components/ui';
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared';
 import { useAuthStore } from '../../store/authStore';
+import { formatHHmm, getCheckInWindow } from '../../utils/checkInWindow';
 
 const hhmm = (time: string) => time.slice(0, 5);
 const toLocalTime = (iso: string) =>
@@ -47,6 +48,12 @@ export default function ReceptionPage() {
   const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<{ message: string; forbidden: boolean } | null>(null);
   const [checkingInBookingId, setCheckingInBookingId] = useState<number | null>(null);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -282,6 +289,13 @@ export default function ReceptionPage() {
                     statusFilter !== 'checkedIn' &&
                     firstRow.bookingStatus === 'Confirmed' &&
                     checkedInCount < slots.length;
+                  const earliestPending = [...slots]
+                    .filter((slot) => !slot.checkedIn)
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime))[0];
+                  const checkInWindow = earliestPending
+                    ? getCheckInWindow(earliestPending.playDate, earliestPending.startTime, earliestPending.endTime, now)
+                    : null;
+                  const checkInOpen = !checkInWindow || checkInWindow.state === 'open';
 
                   return (
                     <Fragment key={bookingId}>
@@ -317,11 +331,26 @@ export default function ReceptionPage() {
                                   <Button
                                     size="sm"
                                     loading={checkingInBookingId === bookingId}
-                                    disabled={checkingInBookingId !== null}
+                                    disabled={checkingInBookingId !== null || !checkInOpen}
+                                    title={
+                                      checkInWindow?.state === 'too-early'
+                                        ? `Chỉ mở Check-in từ ${formatHHmm(checkInWindow.opensAt)} (trước giờ chơi 30 phút)`
+                                        : checkInWindow?.state === 'past'
+                                          ? 'Đã quá giờ chơi của khung giờ này'
+                                          : undefined
+                                    }
                                     onClick={() => void handleCheckIn(firstRow)}
                                   >
                                     <LogIn size={13} /> Check-in cả đơn
                                   </Button>
+                                  {checkInWindow?.state === 'too-early' && (
+                                    <p className="text-xs text-muted">
+                                      Mở Check-in lúc {formatHHmm(checkInWindow.opensAt)}
+                                    </p>
+                                  )}
+                                  {checkInWindow?.state === 'past' && (
+                                    <p className="text-xs text-muted">Đã quá giờ chơi</p>
+                                  )}
                                   {checkedInCount > 0 && (
                                     <p className="text-xs text-muted">
                                       Đã vào {checkedInCount}/{slots.length} khung giờ

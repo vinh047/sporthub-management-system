@@ -40,6 +40,10 @@ export default function PlayerManagementPage() {
     void loadPlayers();
   }, []);
 
+  // Tài khoản bị khóa do uy tín < 40: cho phép khôi phục ngay cả khi IsActive vẫn đang bật
+  const needsReputationRestore = (player: PlayerProfile) =>
+    player.reputationScore < 40 && player.isActive;
+
   // Khóa hoặc mở khóa tài khoản
   const handleToggleStatus = async (player: PlayerProfile) => {
     if (savingId !== null) return;
@@ -48,11 +52,14 @@ export default function PlayerManagementPage() {
       return;
     }
 
-    const nextStatus = !player.isActive;
+    const restoring = !player.isActive || needsReputationRestore(player);
+    const nextStatus = restoring;
 
     const confirmed = window.confirm(
-      nextStatus
-        ? `Bạn có chắc muốn kích hoạt tài khoản "${player.fullName}"?`
+      restoring
+        ? needsReputationRestore(player)
+          ? `Tài khoản "${player.fullName}" đang có điểm uy tín dưới 40. Bạn có chắc muốn khôi phục (đưa uy tín về tối thiểu 40 và mở khóa tài khoản)?`
+          : `Bạn có chắc muốn kích hoạt tài khoản "${player.fullName}"?`
         : `Bạn có chắc muốn vô hiệu hóa tài khoản "${player.fullName}"?`,
     );
 
@@ -68,7 +75,11 @@ export default function PlayerManagementPage() {
       setSelectedPlayer((prev) => (prev?.userId === player.userId ? updated : prev));
 
       toast.success(
-        nextStatus ? 'Đã kích hoạt tài khoản người chơi.' : 'Đã vô hiệu hóa tài khoản người chơi.',
+        restoring
+          ? needsReputationRestore(player)
+            ? 'Đã khôi phục tài khoản người chơi (uy tín tối thiểu 40).'
+            : 'Đã kích hoạt tài khoản người chơi.'
+          : 'Đã vô hiệu hóa tài khoản người chơi.',
       );
     } catch (error) {
       toast.error(getErrorMessage(error, 'Không thể cập nhật trạng thái tài khoản.'));
@@ -232,22 +243,31 @@ export default function PlayerManagementPage() {
                           <Eye size={17} />
                         </button>
 
-                        {canUpdateStatus && (
-                          <button
-                            type="button"
-                            aria-label={player.isActive ? `Vô hiệu hóa ${player.fullName}` : `Kích hoạt ${player.fullName}`}
-                            onClick={() => handleToggleStatus(player)}
-                            disabled={savingId === player.userId}
-                            title={player.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'}
-                            className={`flex h-10 w-10 items-center justify-center rounded-lg border disabled:opacity-50 ${
-                              player.isActive
-                                ? 'border-gray-200 text-red-600 hover:bg-red-50'
-                                : 'border-gray-200 text-green-600 hover:bg-green-50'
-                            }`}
-                          >
-                            {player.isActive ? <UserX size={17} /> : <UserCheck size={17} />}
-                          </button>
-                        )}
+                        {canUpdateStatus && (() => {
+                          const canRestore = player.isActive ? needsReputationRestore(player) : true;
+                          const actionLabel = player.isActive
+                            ? (needsReputationRestore(player) ? `Khôi phục ${player.fullName}` : `Vô hiệu hóa ${player.fullName}`)
+                            : `Kích hoạt ${player.fullName}`;
+                          const actionTitle = player.isActive
+                            ? (needsReputationRestore(player) ? 'Khôi phục tài khoản (uy tín tối thiểu 40)' : 'Vô hiệu hóa')
+                            : 'Kích hoạt';
+                          return (
+                            <button
+                              type="button"
+                              aria-label={actionLabel}
+                              onClick={() => handleToggleStatus(player)}
+                              disabled={savingId === player.userId}
+                              title={actionTitle}
+                              className={`flex h-10 w-10 items-center justify-center rounded-lg border disabled:opacity-50 ${
+                                canRestore
+                                  ? 'border-gray-200 text-green-600 hover:bg-green-50'
+                                  : 'border-gray-200 text-red-600 hover:bg-red-50'
+                              }`}
+                            >
+                              {canRestore ? <UserCheck size={17} /> : <UserX size={17} />}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </td>
                   </tr>
@@ -309,10 +329,14 @@ export default function PlayerManagementPage() {
 
               <span
                 className={`mt-3 rounded-full px-3 py-1 text-xs font-medium ${
-                  selectedPlayer.isActive ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'
+                  selectedPlayer.isActive
+                    ? (selectedPlayer.reputationScore < 40 ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700')
+                    : 'bg-gray-100 text-gray-600'
                 }`}
               >
-                {selectedPlayer.isActive ? 'Đang hoạt động' : 'Đã vô hiệu hóa'}
+                {selectedPlayer.isActive
+                  ? (selectedPlayer.reputationScore < 40 ? 'Bị khóa do uy tín < 40' : 'Đang hoạt động')
+                  : 'Đã vô hiệu hóa'}
               </span>
             </div>
 
@@ -379,20 +403,24 @@ export default function PlayerManagementPage() {
                 Đóng
               </button>
 
-              {canUpdateStatus && (
-                <button
-                  type="button"
-                  onClick={() => handleToggleStatus(selectedPlayer)}
-                  disabled={savingId === selectedPlayer.userId}
-                  className={`rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-50 ${
-                    selectedPlayer.isActive
-                      ? 'bg-red-600 hover:bg-red-700'
-                      : 'bg-green-600 hover:bg-green-700'
-                  }`}
-                >
-                  {selectedPlayer.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'}
-                </button>
-              )}
+              {canUpdateStatus && (() => {
+                const restoreRep = needsReputationRestore(selectedPlayer);
+                const restoreAction = !selectedPlayer.isActive || restoreRep;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStatus(selectedPlayer)}
+                    disabled={savingId === selectedPlayer.userId}
+                    className={`rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-50 ${
+                      restoreAction
+                        ? 'bg-green-600 hover:bg-green-700'
+                        : 'bg-red-600 hover:bg-red-700'
+                    }`}
+                  >
+                    {restoreRep ? 'Khôi phục tài khoản' : selectedPlayer.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'}
+                  </button>
+                );
+              })()}
             </div>
           </div>
         </div>

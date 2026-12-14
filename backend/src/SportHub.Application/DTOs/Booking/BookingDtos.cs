@@ -33,7 +33,10 @@ public record BookingResponse(
     decimal? RefundAmount = null,
     decimal OriginalAmount = 0,
     decimal DiscountAmount = 0,
-    string? PromoCode = null
+    string? PromoCode = null,
+    string? MemberTier = null,
+    decimal TierDiscountPercent = 0,
+    decimal TierDiscountAmount = 0
 );
 
 public record BookingPaymentStatusResponse(

@@ -109,7 +109,12 @@ public class BookingService(
                     SlotStatuses.Held);
             }
 
-            return MapToResponse(createdBooking);
+            return MapToResponse(createdBooking) with
+            {
+                MemberTier = memberTier,
+                TierDiscountPercent = LoyaltyPolicy.TierDiscountPercent(memberTier),
+                TierDiscountAmount = tierDiscount
+            };
         }
         catch
         {

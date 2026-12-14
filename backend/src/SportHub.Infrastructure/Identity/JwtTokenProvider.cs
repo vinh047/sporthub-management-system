@@ -14,7 +14,7 @@ public class JwtTokenProvider(IConfiguration config) : IJwtTokenProvider
         ?? throw new InvalidOperationException("Jwt:Secret is not configured");
     private readonly string _issuer = config["Jwt:Issuer"] ?? "SportHub";
     private readonly string _audience = config["Jwt:Audience"] ?? "SportHubClient";
-    private readonly int _expiryMinutes = int.Parse(config["Jwt:ExpiryMinutes"] ?? "60");
+    private readonly int _expiryMinutes = int.Parse(config["Jwt:ExpiryMinutes"] ?? "1440");
 
     public (string AccessToken, DateTime ExpiresAt) GenerateToken(User user, string role, int? facilityId = null)
     {

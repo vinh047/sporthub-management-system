@@ -57,6 +57,17 @@ const isValidDate = (value: string | null): value is string => {
 const isContiguous = (slots: SlotAvailability[]) =>
   slots.every((slot, index) => index === 0 || slots[index - 1].endTime === slot.startTime);
 
+const memberTierLabels: Record<string, string> = {
+  bronze: 'Đồng',
+  silver: 'Bạc',
+  gold: 'Vàng',
+  platinum: 'Kim cương',
+  diamond: 'Kim cương',
+};
+
+const formatMemberTier = (tier: string | null | undefined) =>
+  tier ? memberTierLabels[tier.trim().toLowerCase()] ?? tier : 'thành viên';
+
 export default function BookingPage() {
   const { search } = useLocation();
   const filters = new URLSearchParams(search);
@@ -301,6 +312,7 @@ export default function BookingPage() {
               discountAmount: applied.discountAmount,
               finalAmount: applied.finalAmount,
               promoCode: applied.promoCode,
+              tierDiscountAmount: applied.tierDiscountAmount ?? current.tierDiscountAmount,
             }
             : current);
           setSelectedVoucherId(applied.userVoucherId ?? null);
@@ -427,7 +439,7 @@ export default function BookingPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold sm:text-3xl">Đặt sân trực tuyến</h1>
-          <p className="mt-1 text-sm text-gray-500">Chạm hoặc kéo qua các khung giờ còn trống để chọn liên tiếp. Lịch được cập nhật theo thời gian thực.</p>
+          <p className="mt-1 text-sm text-gray-500">Mỗi cột ghi rõ giờ bắt đầu và kết thúc, ví dụ 06:00 đến 07:00. Chạm hoặc kéo qua các khung còn trống để chọn liên tiếp.</p>
         </div>
         <Link
           to="/player/my-bookings"
@@ -584,6 +596,11 @@ export default function BookingPage() {
             </form>
             {(hold.discountAmount ?? 0) > 0 && (
               <p className="text-right text-sm text-green-700">Đã giảm {(hold.discountAmount ?? 0).toLocaleString('vi-VN')} đ</p>
+            )}
+            {(hold.tierDiscountAmount ?? 0) > 0 && (hold.tierDiscountPercent ?? 0) > 0 && (
+              <p className="text-right text-xs text-gray-500">
+                Hạng {formatMemberTier(hold.memberTier)} giảm {hold.tierDiscountPercent}%
+              </p>
             )}
             {(hold.originalAmount ?? 0) > (hold.finalAmount ?? hold.totalAmount) && (
               <p className="text-right text-sm text-gray-500">Giá niêm yết: <span className="line-through">{(hold.originalAmount ?? 0).toLocaleString('vi-VN')} đ</span> (đã gồm chiết khấu hạng thành viên)</p>

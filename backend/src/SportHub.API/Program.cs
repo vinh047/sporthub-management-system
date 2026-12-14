@@ -67,6 +67,8 @@ if (seedRequested)
     if (app.Environment.IsDevelopment())
         await app.Services.SeedDevelopmentDataAsync();
 
+    await DbSeeder.SeedTournamentFixturesAsync(app.Services);
+
     Log.Information("Database seeding completed. Exiting without starting the API.");
 
     await app.DisposeAsync();
@@ -78,6 +80,7 @@ if (app.Environment.IsDevelopment())
 {
     await app.Services.SeedDevelopmentDataAsync();
     await DbSeeder.SeedAsync(app.Services);
+    await DbSeeder.SeedTournamentFixturesAsync(app.Services);
 }
 
 // Global Exception Handler

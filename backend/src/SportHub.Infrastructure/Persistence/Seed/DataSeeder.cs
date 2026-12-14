@@ -126,6 +126,7 @@ public static class DataSeeder
             ("BADMINTON", "Cầu lông"),
             ("PICKLEBALL", "Pickleball"),
             ("FOOTBALL5", "Bóng đá 5 người"),
+            ("TENNIS", "Tennis"),
         };
         foreach (var (code, name) in sportSeeds)
         {

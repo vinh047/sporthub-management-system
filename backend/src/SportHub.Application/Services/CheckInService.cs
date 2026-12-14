@@ -22,6 +22,12 @@ public class CheckInService(
 
     private static DateOnly Today => VietnamTime.Today;
 
+    /// <summary>Chỉ cho phép Check-in sớm tối đa 30 phút so với giờ bắt đầu khung giờ.</summary>
+    private const int EarlyCheckInMinutes = 30;
+
+    private static DateTime CheckInOpensAt(DateOnly playDate, TimeOnly startTime)
+        => playDate.ToDateTime(startTime).AddMinutes(-EarlyCheckInMinutes);
+
     public async Task<List<CheckInItem>> LookupAsync(string keyword, int staffUserId, bool isAdmin)
     {
         if (string.IsNullOrWhiteSpace(keyword))
@@ -102,6 +108,11 @@ public class CheckInService(
             throw new ValidationException(["Đơn chưa được xác nhận thanh toán. Vui lòng thu tiền tại quầy trước khi Check-in."]);
         if (detail.PlayDate != Today)
             throw new ValidationException(["Chỉ check-in được đơn của ngày hôm nay."]);
+        var opensAt = CheckInOpensAt(detail.PlayDate, detail.TimeSlot.StartTime);
+        if (VietnamTime.Now < opensAt)
+            throw new ValidationException([
+                $"Chưa đến giờ Check-in. Khung giờ {detail.TimeSlot.StartTime:HH\\:mm} chỉ mở Check-in từ {opensAt:HH\\:mm} (trước giờ chơi {EarlyCheckInMinutes} phút)."
+            ]);
         if (detail.CheckInLogs.Count > 0)
             throw new ConflictException("Khung giờ này đã được check-in.");
 
@@ -160,6 +171,15 @@ public class CheckInService(
         var pendingDetails = booking.Details.Where(d => d.CheckInLogs.Count == 0).ToList();
         if (pendingDetails.Count == 0)
             throw new ConflictException("Tất cả các khung giờ của đơn này đều đã được Check-in.");
+        if (pendingDetails.Any(d => d.PlayDate != Today))
+            throw new ValidationException(["Chỉ check-in được đơn của ngày hôm nay."]);
+
+        var earliestStart = pendingDetails.Min(d => d.TimeSlot.StartTime);
+        var opensAt = CheckInOpensAt(Today, earliestStart);
+        if (VietnamTime.Now < opensAt)
+            throw new ValidationException([
+                $"Chưa đến giờ Check-in. Khung giờ {earliestStart:HH\\:mm} chỉ mở Check-in từ {opensAt:HH\\:mm} (trước giờ chơi {EarlyCheckInMinutes} phút)."
+            ]);
 
         var now = DateTime.UtcNow;
         foreach (var detail in pendingDetails)
@@ -712,6 +732,7 @@ public class CheckInService(
         d.Booking.User?.FullName ?? d.Booking.GuestName ?? "Khách vãng lai",
         d.Booking.User?.PhoneNumber ?? d.Booking.GuestPhone,
         d.Court.CourtName,
+        d.PlayDate,
         d.TimeSlot.StartTime,
         d.TimeSlot.EndTime,
         d.Booking.BookingStatus.ToString(),

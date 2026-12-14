@@ -97,8 +97,7 @@ export default function CourtsPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       <header>
-        <p className="text-sm font-medium text-red-700">UC04 · Quản lý danh mục</p>
-        <h2 className="mt-1 text-xl font-bold sm:text-2xl">Quản lý sân</h2>
+        <h2 className="text-xl font-bold sm:text-2xl">Quản lý sân</h2>
         <p className="mt-1 text-sm text-gray-500">Chọn cơ sở để xem sân trực thuộc hoặc tạo thêm sân theo bộ môn.</p>
       </header>
       <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">

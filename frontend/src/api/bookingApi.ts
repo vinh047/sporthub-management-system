@@ -51,6 +51,9 @@ export interface Booking {
   discountAmount?: number;
   finalAmount?: number;
   promoCode?: string | null;
+  memberTier?: string | null;
+  tierDiscountPercent?: number;
+  tierDiscountAmount?: number;
   holdExpiresAt: string | null;
   details: BookingDetail[];
   paymentStatus?: string | null;

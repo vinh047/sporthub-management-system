@@ -644,7 +644,7 @@ export default function PosPage() {
             onChange={(e) => setPaymentMethodId(Number(e.target.value))}
           >
             <option value={1}>Tiền mặt tại quầy</option>
-            <option value={2}>Chuyển khoản VietQR</option>
+            <option value={2}>Chuyển khoản</option>
           </Select>
 
           <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">

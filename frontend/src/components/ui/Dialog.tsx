@@ -50,7 +50,16 @@ export default function Dialog({
       }}
       onClose={() => onOpenChangeRef.current(false)}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onOpenChangeRef.current(false);
+        if (event.target !== event.currentTarget) return;
+        // Bấm vào thanh cuộn của chính dialog cũng có target === dialog (nằm trong bounding box),
+        // nên chỉ đóng khi con trỏ thực sự nằm ngoài hộp thoại (vùng backdrop).
+        const rect = event.currentTarget.getBoundingClientRect();
+        const outside =
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom;
+        if (outside) onOpenChangeRef.current(false);
       }}
       className={`dialog-fit m-auto w-[calc(100%-2rem)] ${size === 'xl' ? 'max-w-6xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-lg'} overflow-y-auto rounded-dialog border border-border bg-surface-raised p-0 text-foreground shadow-design-lg backdrop:bg-slate-950/50 ${className}`}
     >

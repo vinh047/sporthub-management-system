@@ -134,8 +134,7 @@ export default function FacilitiesPage() {
     <div className="space-y-6 animate-fade-in">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-red-700">UC04 · Quản lý danh mục</p>
-          <h2 className="mt-1 text-xl font-bold sm:text-2xl">Quản lý cơ sở</h2>
+          <h2 className="text-xl font-bold sm:text-2xl">Quản lý cơ sở</h2>
           <p className="mt-1 text-sm text-gray-500">Chọn cơ sở trong danh sách để xem thông tin và các sân trực thuộc.</p>
         </div>
         <button type="button" onClick={() => { setCreating((value) => !value); setCreateErrors({}); }} aria-expanded={creating} className="flex min-h-10 items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800">

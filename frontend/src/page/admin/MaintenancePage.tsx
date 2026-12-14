@@ -188,8 +188,7 @@ export default function MaintenancePage() {
   return (
     <div className="max-w-4xl space-y-6 animate-fade-in">
       <header>
-        <p className="text-sm font-medium text-red-700">UC06 · Vận hành sân</p>
-        <h2 className="mt-1 text-xl font-bold sm:text-2xl">Khóa sân bảo trì</h2>
+        <h2 className="text-xl font-bold sm:text-2xl">Khóa sân bảo trì</h2>
         <p className="mt-1 text-sm text-gray-500">Chỉ các khung giờ giao với khoảng bảo trì mới bị khóa, không cho đặt.</p>
       </header>
 

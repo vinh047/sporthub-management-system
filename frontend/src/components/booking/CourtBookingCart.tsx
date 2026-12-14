@@ -62,31 +62,34 @@ export default function CourtBookingCart({
         <div className="rounded-control bg-surface px-4 py-8 text-center">
           <ShoppingCart size={22} aria-hidden="true" className="mx-auto mb-2 text-muted" />
           <p className="text-sm font-medium text-foreground">Giỏ hàng đang trống</p>
-          <p className="mt-1 text-xs text-muted">Chọn một hoặc nhiều giờ liên tiếp trên cùng sân.</p>
+          <p className="mt-1 text-xs text-muted">Chọn các khung giờ liền nhau trên cùng sân; giờ bắt đầu và kết thúc sẽ hiển thị ở đây.</p>
         </div>
       ) : (
-        <ol className="max-h-72 space-y-2 overflow-y-auto" aria-label="Các khung giờ đã chọn">
-          {slots.map((slot) => (
-            <li key={slot.timeSlotId} className="flex items-center justify-between gap-3 rounded-control border border-border px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  <Clock3 size={14} aria-hidden="true" />
-                  {slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)}
-                  {slot.isPeakHour && <span className="rounded-pill bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Peak</span>}
-                </p>
-                <p className="mt-1 text-xs text-muted">{slot.price.toLocaleString('vi-VN')} đ</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onRemove(slot.timeSlotId)}
-                aria-label={`Bỏ chọn ${slot.startTime.slice(0, 5)} đến ${slot.endTime.slice(0, 5)}`}
-                className="rounded-control p-2 text-muted hover:bg-error/5 hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ol>
+        <>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Khung giờ đang chọn</p>
+          <ol className="max-h-72 space-y-2 overflow-y-auto" aria-label="Các khung giờ đã chọn">
+            {slots.map((slot) => (
+              <li key={slot.timeSlotId} className="flex items-center justify-between gap-3 rounded-control border border-border px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Clock3 size={14} aria-hidden="true" />
+                    {slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)}
+                    {slot.isPeakHour && <span className="rounded-pill bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Cao điểm</span>}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">{slot.price.toLocaleString('vi-VN')} đ</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemove(slot.timeSlotId)}
+                  aria-label={`Bỏ chọn ${slot.startTime.slice(0, 5)} đến ${slot.endTime.slice(0, 5)}`}
+                  className="rounded-control p-2 text-muted hover:bg-error/5 hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
 
       {count > 0 && !selectionIsContiguous && (
