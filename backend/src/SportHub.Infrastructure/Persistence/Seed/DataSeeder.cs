@@ -206,7 +206,11 @@ public static class DataSeeder
             ("TOURNAMENT_TEAM_CANCELLED", "Rút đội khỏi giải đấu",
                 "Đội \"{TeamName}\" đã rút khỏi giải \"{TournamentName}\". Lệ phí {PaidAmount} đ không được hoàn do rút quá sát ngày thi đấu."),
             ("MAINTENANCE_BOOKING_CANCELLED", "Sân bảo trì – đơn đã hủy và hoàn tiền",
-                "Xin chào {FullName}, sân {CourtName} phải khóa bảo trì ({Reason}). Đơn đặt sân #{BookingCode} của bạn đã được hủy và hoàn {RefundAmount} đ về phương thức thanh toán ban đầu.")
+                "Xin chào {FullName}, sân {CourtName} phải khóa bảo trì ({Reason}). Đơn đặt sân #{BookingCode} của bạn đã được hủy và hoàn {RefundAmount} đ về phương thức thanh toán ban đầu."),
+            ("TOURNAMENT_TEAM_FORFEIT", "Đội bỏ thi trận đấu",
+                "Đội \"{TeamName}\" đã bỏ thi trận gặp \"{OpponentName}\" trong giải \"{TournamentName}\". Trận được xử thắng cho đối thủ và đội bị trừ {PenaltyPoints} điểm uy tín."),
+            ("TOURNAMENT_TEAM_DISQUALIFIED", "Đội bị loại khỏi giải đấu",
+                "Đội \"{TeamName}\" đã bị loại khỏi giải \"{TournamentName}\"{ReasonText}. Các trận còn lại được xử thắng cho đối thủ và đội bị trừ {PenaltyPoints} điểm uy tín.")
         };
 
         var existingCodes = await db.NotificationTemplates

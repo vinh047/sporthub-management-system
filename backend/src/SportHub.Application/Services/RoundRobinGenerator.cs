@@ -56,7 +56,7 @@ public static class RoundRobinGenerator
     public static IReadOnlyList<RoundRobinStanding> Standings(IEnumerable<TournamentTeam> teams, IEnumerable<TournamentMatch> matches)
     {
         var table = teams.ToDictionary(t => t.Id, t => new RoundRobinStanding(t.Id, t.TeamName));
-        foreach (var match in matches.Where(m => m.Status == "Completed" && m.Team1Id.HasValue && m.Team2Id.HasValue))
+        foreach (var match in matches.Where(m => m.Status is "Completed" or "Forfeit" && m.Team1Id.HasValue && m.Team2Id.HasValue))
         {
             if (!table.TryGetValue(match.Team1Id!.Value, out var first) || !table.TryGetValue(match.Team2Id!.Value, out var second))
                 continue;

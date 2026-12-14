@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
 using SportHub.Application.Interfaces.Services;
 
@@ -35,7 +36,9 @@ public sealed class AuditLogMiddleware(
         var controller = context.Request.RouteValues["controller"]?.ToString()
             ?? context.Request.Path.Value?.Trim('/').Split('/').LastOrDefault()
             ?? "Unknown";
-        var actionName = context.Request.RouteValues["action"]?.ToString() ?? string.Empty;
+        var actionName = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>()?.ActionName
+            ?? context.Request.RouteValues["action"]?.ToString()
+            ?? string.Empty;
         var recordId = GetRecordId(context);
 
         try

@@ -55,4 +55,42 @@ public class TournamentBracketController(ITournamentBracketService service) : Ap
                 request,
                 RequiredUserId,
                 CurrentUserRole == "ADMIN")));
+
+    /// <summary>
+    /// Xử thua do một đội bỏ thi: đội còn lại thắng, trận khép lại không cần nhập set.
+    /// </summary>
+    [HttpPut("matches/{matchId:int}/forfeit")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("TOURNAMENT")]
+    public async Task<ActionResult<BaseResponse<TournamentBracketDto>>> ForfeitMatch(
+        int tournamentId,
+        int matchId,
+        [FromBody] ForfeitMatchRequest request)
+        => Ok(BaseResponse<TournamentBracketDto>.Ok(
+            await service.ForfeitMatchAsync(
+                tournamentId,
+                matchId,
+                request,
+                RequiredUserId,
+                CurrentUserRole == "ADMIN"),
+            "Đã xử thua đội bỏ thi."));
+
+    /// <summary>
+    /// Loại một đội khỏi giải giữa chừng; các trận còn lại của đội xử thua cho đối thủ.
+    /// </summary>
+    [HttpPost("teams/{teamId:int}/disqualify")]
+    [Authorize(Roles = "ADMIN,STAFF")]
+    [RequirePermission("TOURNAMENT")]
+    public async Task<ActionResult<BaseResponse<TournamentBracketDto>>> DisqualifyTeam(
+        int tournamentId,
+        int teamId,
+        [FromBody] DisqualifyTeamRequest? request = null)
+        => Ok(BaseResponse<TournamentBracketDto>.Ok(
+            await service.DisqualifyTeamAsync(
+                tournamentId,
+                teamId,
+                request ?? new DisqualifyTeamRequest(null),
+                RequiredUserId,
+                CurrentUserRole == "ADMIN"),
+            "Đã loại đội khỏi giải đấu."));
 }

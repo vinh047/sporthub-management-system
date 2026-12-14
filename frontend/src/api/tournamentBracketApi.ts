@@ -37,4 +37,8 @@ export const tournamentBracketApi = {
     requestData(axiosInstance.post<ApiResponse<TournamentBracket>>(`/tournaments/${id}/bracket`, { seedingMode })),
   recordSet: (id: number, matchId: number, setNumber: number, team1Points: number, team2Points: number, expectedVersion: number) =>
     requestData(axiosInstance.put<ApiResponse<TournamentBracket>>(`/tournaments/${id}/bracket/matches/${matchId}/sets/${setNumber}`, { team1Points, team2Points, expectedVersion })),
+  forfeitMatch: (id: number, matchId: number, forfeitingTeamId: number, expectedVersion: number, reason?: string) =>
+    requestData(axiosInstance.put<ApiResponse<TournamentBracket>>(`/tournaments/${id}/bracket/matches/${matchId}/forfeit`, { forfeitingTeamId, expectedVersion, reason })),
+  disqualifyTeam: (id: number, teamId: number, reason?: string) =>
+    requestData(axiosInstance.post<ApiResponse<TournamentBracket>>(`/tournaments/${id}/bracket/teams/${teamId}/disqualify`, { reason })),
 };

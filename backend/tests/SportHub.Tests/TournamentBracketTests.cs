@@ -230,6 +230,31 @@ public class TournamentBracketTests
         Assert.All(reloaded.Matches.Where(m => m.RoundNumber > 1), m => Assert.False(m.RatingFlagged));
     }
 
+    [Fact]
+    public async Task Forfeit_match_and_disqualify_team_advance_opponent_without_sets()
+    {
+        using var db = await CreateDbAsync(4);
+        using var uow = new UnitOfWork(db);
+        var service = new TournamentBracketService(uow, new Recorder());
+        var bracket = await service.GenerateAsync(1, 1, true);
+        var first = bracket.Matches.First(m => m.RoundNumber == 1 && m.Status != "Walkover");
+
+        bracket = await service.ForfeitMatchAsync(1, first.Id,
+            new ForfeitMatchRequest(first.Team1Id!.Value, bracket.Version, "Không đủ người"), 1, true);
+        var forfeited = bracket.Matches.Single(m => m.Id == first.Id);
+        Assert.Equal("Forfeit", forfeited.Status);
+        Assert.Equal(first.Team2Id, forfeited.WinnerTeamId);
+        var next = bracket.Matches.Single(m => m.Id == forfeited.NextMatchId);
+        Assert.Contains(forfeited.WinnerTeamId, new[] { next.Team1Id, next.Team2Id });
+
+        var otherFirst = bracket.Matches.First(m => m.RoundNumber == 1 && m.Id != first.Id && m.Status != "Walkover");
+        bracket = await service.DisqualifyTeamAsync(1, otherFirst.Team1Id!.Value,
+            new DisqualifyTeamRequest("Vi phạm điều lệ"), 1, true);
+        Assert.Equal("Disqualified", (await db.TournamentTeams.SingleAsync(t => t.Id == otherFirst.Team1Id)).Status);
+        Assert.Equal("Forfeit", bracket.Matches.Single(m => m.Id == otherFirst.Id).Status);
+        Assert.Contains(otherFirst.Team2Id, new[] { bracket.Matches.Single(m => m.Id == next.Id).Team1Id, bracket.Matches.Single(m => m.Id == next.Id).Team2Id });
+    }
+
     private static async Task<SportHubDbContext> CreateDbAsync(int count)
     {
         var db = new SportHubDbContext(new DbContextOptionsBuilder<SportHubDbContext>()
