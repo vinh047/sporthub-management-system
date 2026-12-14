@@ -369,10 +369,10 @@ export default function PosPage() {
   const earnedPointsPreview = selectedCustomer && total > 0 ? Math.max(1, Math.floor(total / 10000)) : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Header tương tự /player/tournaments */}
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-surface-raised p-4 sm:gap-6 sm:p-8">
-        <div className="max-w-2xl">
+        <div className="min-w-0 max-w-2xl">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary">
             <Store size={16} aria-hidden="true" /> SportHub POS & Lễ tân
           </p>
@@ -459,7 +459,7 @@ export default function PosPage() {
       </section>
 
       {viewMode === 'matrix' && (
-        <section className="space-y-3 rounded-card border border-border bg-surface-raised p-4 sm:p-5">
+        <section className="min-w-0 space-y-3 overflow-hidden rounded-card border border-border bg-surface-raised p-4 sm:p-5">
           <div>
             <h2 className="text-lg font-bold text-foreground">Sơ đồ lịch sân theo thời gian thực</h2>
             <p className="text-xs text-muted">Bấm hoặc kéo chọn các ô trống để điền vào phiếu bán sân bên dưới.</p>
@@ -476,11 +476,11 @@ export default function PosPage() {
         </section>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-12 items-start">
+      <div className="grid min-w-0 gap-6 xl:grid-cols-12 items-start">
         {/* Cột trái: Bán sân tại quầy */}
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6"
+          className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
@@ -647,20 +647,20 @@ export default function PosPage() {
             <option value={2}>Chuyển khoản VietQR</option>
           </Select>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <div>
+          <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
               <p className="text-xs text-muted">Tổng thanh toán ({slotIds.length} khung giờ)</p>
               <p className="text-2xl font-bold text-primary">{total.toLocaleString('vi-VN')} đ</p>
             </div>
-            <Button type="submit" loading={submitting} disabled={loadingAvailability}>
+            <Button type="submit" className="w-full sm:w-auto" loading={submitting} disabled={loadingAvailability}>
               Xác nhận bán sân POS
             </Button>
           </div>
         </form>
 
         {/* Cột phải: Danh sách Check-in trong ngày */}
-        <section className="space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6">
-          <nav className="grid grid-cols-2 gap-2 rounded-card border border-border bg-surface p-1.5">
+        <section className="min-w-0 space-y-4 rounded-card border border-border bg-surface-raised p-4 sm:p-5 xl:col-span-6">
+          <nav className="grid grid-cols-1 gap-2 rounded-card border border-border bg-surface p-1.5 sm:grid-cols-2">
             {[
               {
                 active: activeTab === 'today',
@@ -679,49 +679,53 @@ export default function PosPage() {
                 key={label}
                 type="button"
                 onClick={onClick}
-                className={`flex min-h-10 items-center gap-2 rounded-control border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`flex min-h-10 min-w-0 items-center gap-2 rounded-control border px-3 py-2 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-primary/20 bg-surface-raised text-primary shadow-design-sm'
                     : 'border-transparent text-muted hover:bg-surface-raised'
                 }`}
               >
-                <Icon size={15} />
-                <span>{label}</span>
-                {active && <ArrowUpRight size={14} className="ml-auto" />}
+                <Icon size={15} className="shrink-0" />
+                <span className="truncate">{label}</span>
+                {active && <ArrowUpRight size={14} className="ml-auto shrink-0" />}
               </button>
             ))}
           </nav>
 
-          <form onSubmit={handleSearchCheckIn} className="flex flex-wrap gap-2">
-            <div className="flex-1 min-w-[12rem]">
+          <form onSubmit={handleSearchCheckIn} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <div className="min-w-0 flex-1">
               <Input
                 value={checkInKeyword}
                 onChange={(e) => setCheckInKeyword(e.target.value)}
                 placeholder="Nhập mã đơn hoặc SĐT khách..."
               />
             </div>
-            <Select
-              value={checkInChannel}
-              onChange={(e) => setCheckInChannel(e.target.value as CheckInChannel)}
-            >
-              <option value="Manual">Tại quầy (Manual)</option>
-              <option value="Phone">Theo SĐT (Phone)</option>
-              <option value="BookingCode">Theo mã đơn (BookingCode)</option>
-              <option value="QRCode">Mã QR (QRCode)</option>
-            </Select>
-            <Button type="submit">
-              <Search size={15} /> Tìm
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setCheckInKeyword('');
-                void loadCheckInData();
-              }}
-            >
-              <ListRestart size={15} />
-            </Button>
+            <div className="min-w-0 sm:w-44">
+              <Select
+                value={checkInChannel}
+                onChange={(e) => setCheckInChannel(e.target.value as CheckInChannel)}
+              >
+                <option value="Manual">Tại quầy (Manual)</option>
+                <option value="Phone">Theo SĐT (Phone)</option>
+                <option value="BookingCode">Theo mã đơn (BookingCode)</option>
+                <option value="QRCode">Mã QR (QRCode)</option>
+              </Select>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1 sm:flex-none">
+                <Search size={15} /> Tìm
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCheckInKeyword('');
+                  void loadCheckInData();
+                }}
+              >
+                <ListRestart size={15} />
+              </Button>
+            </div>
           </form>
 
           {activeTab === 'today' && (

@@ -351,7 +351,7 @@ export default function AdminLayout({ area }: { area: Area }) {
       )}
 
       {/* Nội dung chính */}
-      <div className="flex min-w-0 flex-1 flex-col bg-white">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-white">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-gray-100 bg-white/90 px-3 backdrop-blur sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
