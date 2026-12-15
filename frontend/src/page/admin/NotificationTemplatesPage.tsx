@@ -22,7 +22,7 @@ export default function NotificationTemplatesPage() {
   const [selectedRecipients, setSelectedRecipients] = useState<NotificationRecipient[]>([]);
   const [searchingRecipients, setSearchingRecipients] = useState(false);
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
-  const [announcement, setAnnouncement] = useState({ title: '', content: '' });
+  const [announcement, setAnnouncement] = useState({ templateCode: 'ADMIN_ANNOUNCEMENT', title: '', content: '' });
   const [announceErrors, setAnnounceErrors] = useState<FieldErrors<'title' | 'content' | 'recipients'>>({});
   const [createErrors, setCreateErrors] = useState<FieldErrors<'templateCode' | 'titlePattern' | 'bodyPattern'>>({});
   const [draftErrors, setDraftErrors] = useState<Record<number, string | undefined>>({});
@@ -146,9 +146,14 @@ export default function NotificationTemplatesPage() {
   const sendAnnouncement = async (event: FormEvent) => {
     event.preventDefault();
     if (sendingAnnouncement) return;
+    const isAdminAnnouncement = announcement.templateCode === 'ADMIN_ANNOUNCEMENT';
     const nextErrors = {
-      title: firstError(required(announcement.title, 'tiêu đề'), maxLength(announcement.title, 150, 'Tiêu đề')),
-      content: firstError(required(announcement.content, 'nội dung'), maxLength(announcement.content, 2000, 'Nội dung')),
+      title: isAdminAnnouncement
+        ? firstError(required(announcement.title, 'tiêu đề'), maxLength(announcement.title, 150, 'Tiêu đề'))
+        : undefined,
+      content: isAdminAnnouncement
+        ? firstError(required(announcement.content, 'nội dung'), maxLength(announcement.content, 2000, 'Nội dung'))
+        : undefined,
       recipients: recipientMode === 'SelectedUsers' && selectedRecipients.length === 0 ? 'Vui lòng chọn ít nhất một người nhận.' : undefined,
     };
     setAnnounceErrors(nextErrors);
@@ -161,6 +166,7 @@ export default function NotificationTemplatesPage() {
     setSendingAnnouncement(true);
     try {
       const result = await systemAdminApi.sendAnnouncement({
+        templateCode: announcement.templateCode,
         title: announcement.title.trim(),
         content: announcement.content.trim(),
         recipientMode,
@@ -169,7 +175,7 @@ export default function NotificationTemplatesPage() {
           : [],
       });
       toast.success(`Đã gửi và lưu thông báo cho ${result.recipientCount} tài khoản.`);
-      setAnnouncement({ title: '', content: '' });
+      setAnnouncement({ templateCode: 'ADMIN_ANNOUNCEMENT', title: '', content: '' });
       setSelectedRecipients([]);
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -191,6 +197,31 @@ export default function NotificationTemplatesPage() {
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-700"><Megaphone size={19} /></span>
           <div><h3 className="font-semibold">Gửi thông báo bảo trì / hệ thống</h3><p className="text-xs text-gray-500">Thông báo được lưu vào hộp thư trong app và đẩy tức thời cho người nhận đang trực tuyến.</p></div>
         </div>
+
+        <Field label="Mẫu thông báo">
+          <select
+            value={announcement.templateCode}
+            onChange={(event) => {
+              const templateCode = event.target.value;
+              setAnnouncement((current) => ({
+                ...current,
+                templateCode,
+                title: '',
+                content: '',
+              }));
+            }}
+            className={inputClass}
+          >
+            {templates.map((template) => (
+              <option key={template.id} value={template.templateCode}>
+                {template.templateCode}
+              </option>
+            ))}
+            {!templates.some((template) => template.templateCode === 'ADMIN_ANNOUNCEMENT') && (
+              <option value="ADMIN_ANNOUNCEMENT">ADMIN_ANNOUNCEMENT</option>
+            )}
+          </select>
+        </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={`cursor-pointer rounded-xl border p-4 ${recipientMode === 'AllActiveUsers' ? 'border-red-300 bg-red-50' : 'border-gray-200'}`}>
@@ -246,12 +277,25 @@ export default function NotificationTemplatesPage() {
           </div>
         )}
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Tiêu đề" error={announceErrors.title}><input required maxLength={150} value={announcement.title} onChange={(event) => setAnnouncement((current) => ({ ...current, title: event.target.value }))} placeholder="VD: Lịch bảo trì hệ thống" className={inputClass} /></Field>
-          <Field label="Nội dung" error={announceErrors.content}><textarea required maxLength={2000} rows={3} value={announcement.content} onChange={(event) => setAnnouncement((current) => ({ ...current, content: event.target.value }))} placeholder="Nêu thời gian bảo trì và dịch vụ bị ảnh hưởng..." className={inputClass} /></Field>
-        </div>
+        {announcement.templateCode === 'ADMIN_ANNOUNCEMENT' ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Tiêu đề" error={announceErrors.title}><input required maxLength={150} value={announcement.title} onChange={(event) => setAnnouncement((current) => ({ ...current, title: event.target.value }))} placeholder="VD: Lịch bảo trì hệ thống" className={inputClass} /></Field>
+            <Field label="Nội dung" error={announceErrors.content}><textarea required maxLength={2000} rows={3} value={announcement.content} onChange={(event) => setAnnouncement((current) => ({ ...current, content: event.target.value }))} placeholder="Nêu thời gian bảo trì và dịch vụ bị ảnh hưởng..." className={inputClass} /></Field>
+          </div>
+        ) : (
+          (() => {
+            const selectedTemplate = templates.find((template) => template.templateCode === announcement.templateCode);
+            return selectedTemplate ? (
+              <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-4">
+                <p className="mb-2 text-xs font-semibold uppercase text-gray-500">Nội dung mẫu sẽ được áp dụng</p>
+                <p className="break-words font-semibold text-gray-900">{selectedTemplate.titlePattern}</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-600">{selectedTemplate.bodyPattern}</p>
+              </div>
+            ) : null;
+          })()
+        )}
 
-        {(announcement.title || announcement.content) && (
+        {announcement.templateCode === 'ADMIN_ANNOUNCEMENT' && (announcement.title || announcement.content) && (
           <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-4">
             <p className="mb-2 text-xs font-semibold uppercase text-gray-500">Xem trước</p>
             <p className="break-words font-semibold text-gray-900">{announcement.title || 'Tiêu đề thông báo'}</p>

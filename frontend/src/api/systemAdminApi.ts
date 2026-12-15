@@ -71,6 +71,7 @@ export const systemAdminApi = {
       { params: { q: keyword } },
     )),
   sendAnnouncement: (body: {
+    templateCode: string;
     title: string;
     content: string;
     recipientMode: 'AllActiveUsers' | 'SelectedUsers';

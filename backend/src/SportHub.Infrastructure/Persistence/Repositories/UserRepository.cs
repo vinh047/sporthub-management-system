@@ -47,6 +47,11 @@ public class UserRepository(SportHubDbContext context)
             .Select(user => user.Id)
             .ToListAsync(cancellationToken);
 
+    public Task<List<User>> GetActiveUsersAsync(CancellationToken cancellationToken = default)
+        => _dbSet.AsNoTracking()
+            .Where(user => user.IsActive)
+            .ToListAsync(cancellationToken);
+
     public Task<List<User>> GetActiveUsersByIdsAsync(
         IReadOnlyCollection<int> userIds,
         CancellationToken cancellationToken = default)

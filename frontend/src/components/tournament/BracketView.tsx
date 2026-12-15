@@ -139,7 +139,7 @@ export default function BracketView({ bracket, onScore, onAcceptFlagged, ratingM
       {bracket.championTeamName && <p role="status" className="flex items-center gap-2 break-words rounded-control bg-success/10 p-3 font-semibold text-success"><Trophy size={20} aria-hidden="true" className="shrink-0" /> <span className="min-w-0">Vô địch: {bracket.championTeamName}</span></p>}
       <p className="text-xs text-muted">Thắng 2 trong 3 set · BYE: miễn đấu · Vuốt / cuộn ngang để xem các vòng tiếp theo.</p>
       <div role="region" aria-label={`Sơ đồ nhánh đấu ${bracket.name}`} tabIndex={0}
-        className="max-h-[70vh] overflow-auto overscroll-contain rounded-card border border-border bg-surface p-3 [-webkit-overflow-scrolling:touch] sm:p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25">
+        className="overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-card border border-border bg-surface p-3 [-webkit-overflow-scrolling:touch] sm:p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25">
         <div className="relative" style={{ width: Math.max(240, rounds * 280 - 40), height: Math.max(CARD_H, firstRoundCount * UNIT - 32) + 48 }}>
           {Array.from({ length: rounds }, (_, index) => <h3 key={index} className="absolute text-sm font-semibold text-primary" style={{ left: index * 280, top: 0 }}>{roundLabel(index + 1)}</h3>)}
           <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-12 h-full w-full overflow-visible text-border">

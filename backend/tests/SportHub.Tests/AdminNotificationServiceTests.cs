@@ -66,6 +66,39 @@ public sealed class AdminNotificationServiceTests
         Assert.Empty(publisher.SentUserIds);
     }
 
+    [Fact]
+    public async Task Announcement_uses_selected_template_and_replaces_full_name()
+    {
+        using var db = CreateDatabase();
+        await SeedAsync(db);
+        db.NotificationTemplates.Add(new NotificationTemplate
+        {
+            Id = 2,
+            TemplateCode = "PLAYER_REMINDER",
+            TitlePattern = "Lời nhắc dành cho {FullName}",
+            BodyPattern = "Chào {FullName}, hãy quay lại đặt sân."
+        });
+        await db.SaveChangesAsync();
+        using var unitOfWork = new UnitOfWork(db);
+        var publisher = new RecordingPublisher();
+        var service = new AdminNotificationService(
+            unitOfWork,
+            publisher,
+            NullLogger<AdminNotificationService>.Instance);
+
+        await service.SendAnnouncementAsync(new SendAnnouncementRequest
+        {
+            TemplateCode = "PLAYER_REMINDER",
+            RecipientMode = "SelectedUsers",
+            RecipientIds = [1]
+        });
+
+        var notification = await db.UserNotifications.SingleAsync();
+        Assert.Equal(2, notification.TemplateId);
+        Assert.Equal("Lời nhắc dành cho Player One", notification.Title);
+        Assert.Equal("Chào Player One, hãy quay lại đặt sân.", notification.Content);
+    }
+
     private static async Task SeedAsync(SportHubDbContext db)
     {
         db.Roles.Add(new Role { Id = 1, RoleCode = "PLAYER", RoleName = "Player" });

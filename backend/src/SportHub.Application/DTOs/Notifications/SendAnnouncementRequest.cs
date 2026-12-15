@@ -5,11 +5,14 @@ namespace SportHub.Application.DTOs.Notifications;
 /// <summary>Payload for sending an announcement to selected accounts or all active accounts.</summary>
 public sealed record SendAnnouncementRequest
 {
-    [Required, MaxLength(150)]
-    public required string Title { get; init; }
+    [MaxLength(64)]
+    public string TemplateCode { get; init; } = "ADMIN_ANNOUNCEMENT";
 
-    [Required, MaxLength(2000)]
-    public required string Content { get; init; }
+    [MaxLength(150)]
+    public string Title { get; init; } = string.Empty;
+
+    [MaxLength(2000)]
+    public string Content { get; init; } = string.Empty;
 
     [Required, RegularExpression("^(AllActiveUsers|SelectedUsers)$")]
     public required string RecipientMode { get; init; }
